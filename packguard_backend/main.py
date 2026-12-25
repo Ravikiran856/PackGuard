@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -29,7 +29,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from app.api.v1.router import api_router
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_security_config
 from app.core.logging_config import setup_logging
 from app.core.rate_limit import limiter
 from app.deps import get_risk_model
@@ -38,7 +38,19 @@ from app.deps import get_risk_model
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    setup_logging(settings.debug)
+    is_prod = (settings.environment or "").strip().lower() == "production"
+    setup_logging(settings.debug, structured_json=is_prod)
+    if (settings.sentry_dsn or "").strip():
+        try:
+            import sentry_sdk  # type: ignore
+
+            sentry_sdk.init(
+                dsn=settings.sentry_dsn.strip(),
+                environment=settings.environment,
+                send_default_pii=False,
+            )
+        except ImportError:
+            logging.getLogger(__name__).warning("SENTRY_DSN set but sentry-sdk is not installed")
     # Eager-load ML model at startup (not per-request)
     get_risk_model()
     yield
@@ -46,6 +58,7 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    validate_security_config(settings)
 
     app = FastAPI(
         title=settings.app_name,
@@ -59,13 +72,38 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     app.add_middleware(SlowAPIMiddleware)
 
+    allowed_origins = [
+        o.strip() for o in (settings.cors_allowed_origins or "").split(",") if o.strip()
+    ] or ["http://localhost:3000"]
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allowed_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def enforce_max_request_body_size(request: Request, call_next):
+        max_bytes = settings.max_request_body_bytes
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > max_bytes:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"error": {"code": "PAYLOAD_TOO_LARGE", "message": "Request body too large"}},
+                    )
+            except ValueError:
+                pass
+        body = await request.body()
+        if len(body) > max_bytes:
+            return JSONResponse(
+                status_code=413,
+                content={"error": {"code": "PAYLOAD_TOO_LARGE", "message": "Request body too large"}},
+            )
+        return await call_next(request)
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(
@@ -85,6 +123,9 @@ def create_app() -> FastAPI:
     async def generic_exception_handler(
         request: Request, exc: Exception
     ) -> JSONResponse:
+        logging.getLogger("packguard.error").exception(
+            "Unhandled error on %s %s", request.method, request.url.path
+        )
         return JSONResponse(
             status_code=500,
             content={
@@ -96,6 +137,8 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+    if settings.api_v1_prefix != "/v1":
+        app.include_router(api_router, prefix="/v1")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def web_ui():

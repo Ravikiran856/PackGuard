@@ -203,6 +203,7 @@ class HistoryItem {
     this.inputPackageName,
     this.inputFileName,
     this.overallRiskLevel,
+    this.overallRiskScore,
     required this.createdAt,
     this.packageCount = 1,
   });
@@ -212,6 +213,7 @@ class HistoryItem {
   final String? inputPackageName;
   final String? inputFileName;
   final String? overallRiskLevel;
+  final double? overallRiskScore;
   final String createdAt;
   final int packageCount;
 
@@ -219,14 +221,21 @@ class HistoryItem {
       inputPackageName ?? inputFileName ?? 'Scan ${scanId.substring(0, scanId.length >= 8 ? 8 : scanId.length)}';
 
   factory HistoryItem.fromJson(Map<String, dynamic> json) {
+    final rawScore = json['overallRiskScore'] ?? json['overall_risk_score'];
+    final rawPkgCount = json['packageCount'] ?? json['package_count'];
     return HistoryItem(
-      scanId: (json['scanId'] ?? json['scan_id'] ?? '') as String,
-      type: (json['type'] ?? 'single_package') as String,
-      inputPackageName: (json['inputPackageName'] ?? json['input_package_name']) as String?,
-      inputFileName: (json['inputFileName'] ?? json['input_file_name']) as String?,
-      overallRiskLevel: (json['overallRiskLevel'] ?? json['overall_risk_level']) as String?,
-      createdAt: (json['createdAt'] ?? json['created_at'] ?? '') as String,
-      packageCount: (json['packageCount'] ?? json['package_count'] ?? 1) as int,
+      scanId: (json['scanId'] ?? json['scan_id'] ?? '').toString(),
+      type: (json['type'] ?? 'single_package').toString(),
+      inputPackageName: (json['inputPackageName'] ??
+              json['input_package_name'] ??
+              json['packageName'] ??
+              json['package_name'])
+          ?.toString(),
+      inputFileName: (json['inputFileName'] ?? json['input_file_name'])?.toString(),
+      overallRiskLevel: (json['overallRiskLevel'] ?? json['overall_risk_level'])?.toString(),
+      overallRiskScore: rawScore is num ? rawScore.toDouble() : null,
+      createdAt: (json['createdAt'] ?? json['created_at'] ?? '').toString(),
+      packageCount: rawPkgCount is num ? rawPkgCount.toInt() : 1,
     );
   }
 
@@ -236,6 +245,7 @@ class HistoryItem {
         'inputPackageName': inputPackageName,
         'inputFileName': inputFileName,
         'overallRiskLevel': overallRiskLevel,
+        'overallRiskScore': overallRiskScore,
         'createdAt': createdAt,
         'packageCount': packageCount,
       };
@@ -272,19 +282,23 @@ class GraphNodeData {
   final String blastRadiusScope;
 
   factory GraphNodeData.fromJson(Map<String, dynamic> json) {
+    final rawScore = json['riskScore'] ?? json['risk_score'];
+    final rawInDegree = json['inDegree'] ?? json['in_degree'];
+    final rawCentrality = json['degreeCentrality'] ?? json['degree_centrality'];
+    final rawDepth = json['depthInTree'] ?? json['depth_in_tree'];
     return GraphNodeData(
-      id: (json['id'] ?? '') as String,
-      label: (json['label'] ?? json['packageName'] ?? json['package_name'] ?? '') as String,
-      packageName: (json['packageName'] ?? json['package_name'] ?? json['label'] ?? '') as String,
-      version: (json['version'] ?? 'latest') as String,
-      riskLevel: (json['riskLevel'] ?? json['risk_level'] ?? 'unknown') as String,
-      riskScore: ((json['riskScore'] ?? json['risk_score'] ?? 0.0) as num).toDouble(),
-      riskColor: (json['risk_color'] ?? json['riskColor'] ?? '#00FF9C') as String,
-      inDegree: (json['inDegree'] ?? json['in_degree'] ?? 0) as int,
-      degreeCentrality: ((json['degreeCentrality'] ?? json['degree_centrality'] ?? 0.0) as num).toDouble(),
-      depthInTree: (json['depthInTree'] ?? json['depth_in_tree'] ?? 0) as int,
-      criticalityLabel: (json['criticalityLabel'] ?? json['criticality_label'] ?? 'Low') as String,
-      blastRadiusScope: (json['blastRadiusScope'] ?? json['blast_radius_scope'] ?? 'local blast radius within 3 levels') as String,
+      id: (json['id'] ?? '').toString(),
+      label: (json['label'] ?? json['packageName'] ?? json['package_name'] ?? '').toString(),
+      packageName: (json['packageName'] ?? json['package_name'] ?? json['label'] ?? '').toString(),
+      version: (json['version'] ?? 'latest').toString(),
+      riskLevel: (json['riskLevel'] ?? json['risk_level'] ?? 'unknown').toString(),
+      riskScore: rawScore is num ? rawScore.toDouble() : (double.tryParse(rawScore?.toString() ?? '') ?? 0.0),
+      riskColor: (json['risk_color'] ?? json['riskColor'] ?? '#00FF9C').toString(),
+      inDegree: rawInDegree is num ? rawInDegree.toInt() : (int.tryParse(rawInDegree?.toString() ?? '') ?? 0),
+      degreeCentrality: rawCentrality is num ? rawCentrality.toDouble() : (double.tryParse(rawCentrality?.toString() ?? '') ?? 0.0),
+      depthInTree: rawDepth is num ? rawDepth.toInt() : (int.tryParse(rawDepth?.toString() ?? '') ?? 0),
+      criticalityLabel: (json['criticalityLabel'] ?? json['criticality_label'] ?? 'Low').toString(),
+      blastRadiusScope: (json['blastRadiusScope'] ?? json['blast_radius_scope'] ?? 'local blast radius within 3 levels').toString(),
     );
   }
 }
@@ -297,8 +311,8 @@ class GraphEdgeData {
 
   factory GraphEdgeData.fromJson(Map<String, dynamic> json) {
     return GraphEdgeData(
-      source: (json['source'] ?? '') as String,
-      target: (json['target'] ?? '') as String,
+      source: (json['source'] ?? json['from'] ?? '').toString(),
+      target: (json['target'] ?? json['to'] ?? '').toString(),
     );
   }
 }
@@ -324,18 +338,27 @@ class DependencyGraphData {
   final String blastRadiusScope;
 
   factory DependencyGraphData.fromJson(Map<String, dynamic> json) {
+    final rawNodes = json['nodes'];
+    final rawEdges = json['edges'];
+    final rawMaxDepth = json['maxDepth'] ?? json['max_depth'];
     return DependencyGraphData(
-      graphId: (json['graphId'] ?? json['graph_id'] ?? '') as String,
-      rootPackage: (json['rootPackage'] ?? json['root_package'] ?? '') as String,
-      rootVersion: (json['rootVersion'] ?? json['root_version'] ?? '') as String,
-      nodes: (json['nodes'] as List<dynamic>? ?? [])
-          .map((n) => GraphNodeData.fromJson(n as Map<String, dynamic>))
-          .toList(),
-      edges: (json['edges'] as List<dynamic>? ?? [])
-          .map((e) => GraphEdgeData.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      maxDepth: (json['maxDepth'] ?? json['max_depth'] ?? 3) as int,
-      blastRadiusScope: (json['blastRadiusScope'] ?? json['blast_radius_scope'] ?? 'local blast radius within 3 levels') as String,
+      graphId: (json['graphId'] ?? json['graph_id'] ?? '').toString(),
+      rootPackage: (json['rootPackage'] ?? json['root_package'] ?? '').toString(),
+      rootVersion: (json['rootVersion'] ?? json['root_version'] ?? '').toString(),
+      nodes: rawNodes is List
+          ? rawNodes
+              .whereType<Map>()
+              .map((n) => GraphNodeData.fromJson(Map<String, dynamic>.from(n)))
+              .toList()
+          : const [],
+      edges: rawEdges is List
+          ? rawEdges
+              .whereType<Map>()
+              .map((e) => GraphEdgeData.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : const [],
+      maxDepth: rawMaxDepth is num ? rawMaxDepth.toInt() : (int.tryParse(rawMaxDepth?.toString() ?? '') ?? 3),
+      blastRadiusScope: (json['blastRadiusScope'] ?? json['blast_radius_scope'] ?? 'local blast radius within 3 levels').toString(),
     );
   }
 }

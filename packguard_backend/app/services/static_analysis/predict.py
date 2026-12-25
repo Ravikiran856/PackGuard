@@ -178,7 +178,7 @@ class RiskModel:
         suspicious), which is what the circular gauge in the Results screen
         is designed to display.
         """
-        severity_midpoints = {"safe": 15, "suspicious": 45, "high_risk": 82}
+        severity_midpoints = {"safe": 8, "suspicious": 45, "high_risk": 82}
         class_index = {label: i for i, label in enumerate(self.model.classes_)}
         score = 0.0
         for label, midpoint in severity_midpoints.items():

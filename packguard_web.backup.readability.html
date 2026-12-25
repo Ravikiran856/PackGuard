@@ -1,0 +1,3000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PackGuard — PyPI Package Supply-Chain Security</title>
+  
+  <!-- Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS (Cloud Light)
+       ========================================================================== */
+    :root {
+      --bg: #F4F6FB;
+      --surface: #FFFFFF;
+      --elev: #F8FAFC;
+      --border: #E2E8F0;
+      --text: #1E293B;
+      --muted: #475569;
+
+      /* Risk tokens */
+      --safe: #15803D;
+      --warn: #B45309;
+      --high: #B91C1C;
+      --unknown: #64748B;
+
+      /* Brand token (Primary interactive actions & active navigation) */
+      --brand: #4F46E5;
+      --brand-hover: #4338CA;
+
+      --font-heading: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --sidebar-width: 236px;
+      --content-max-width: 1000px;
+    }
+
+    /* Reset & Base */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* Accessible Focus */
+    :focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+
+    /* Typography Utilities */
+    h1, h2, h3, h4, h5 {
+      font-family: var(--font-heading);
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    code, pre, .mono {
+      font-family: var(--font-mono);
+    }
+
+    /* ==========================================================================
+       LAYOUT: Sidebar + Main Content Area
+       ========================================================================== */
+    #sidebar {
+      width: var(--sidebar-width);
+      background-color: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 40;
+      user-select: none;
+    }
+
+    .sidebar-brand {
+      padding: 24px 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      background: rgba(79, 70, 229, 0.1);
+      border: 1px solid rgba(79, 70, 229, 0.3);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--brand);
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .brand-tag {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      background: #EEF2FF;
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--brand);
+      border: 1px solid rgba(79, 70, 229, 0.25);
+    }
+
+    .sidebar-nav {
+      flex: 1;
+      padding: 20px 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .nav-group-label {
+      padding: 0 20px 6px 20px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .nav-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-item a {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+      transition: all 0.15s ease;
+      border-left: 3px solid transparent;
+    }
+
+    .nav-item a:hover {
+      color: var(--text);
+      background-color: var(--elev);
+    }
+
+    .nav-item a.active {
+      color: var(--brand);
+      background-color: #EEF2FF;
+      border-left: 3px solid var(--brand);
+      font-weight: 600;
+    }
+
+    .nav-item a.active svg {
+      stroke: var(--brand);
+    }
+
+    .sidebar-footer {
+      padding: 16px 20px;
+      border-top: 1px solid var(--border);
+      background-color: var(--surface);
+    }
+
+    .health-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    .health-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--muted);
+      flex-shrink: 0;
+    }
+    .health-dot.online {
+      background-color: var(--safe);
+    }
+    .health-dot.offline {
+      background-color: var(--high);
+    }
+
+    /* Main Container */
+    #main-content {
+      margin-left: var(--sidebar-width);
+      flex: 1;
+      min-height: 100vh;
+      padding: 32px 32px 80px 32px;
+      max-width: calc(var(--content-max-width) + var(--sidebar-width) + 64px);
+    }
+
+    .page-container {
+      max-width: var(--content-max-width);
+      margin: 0 auto;
+    }
+
+    /* Header block */
+    .page-header {
+      margin-bottom: 28px;
+    }
+    .page-header h1 {
+      font-size: 24px;
+      margin-bottom: 4px;
+    }
+    .page-header p {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* Components: Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+      text-decoration: none;
+      user-select: none;
+      font-family: var(--font-body);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-brand {
+      background-color: var(--brand);
+      color: #FFFFFF;
+      border-color: var(--brand);
+    }
+    .btn-brand:hover:not(:disabled) {
+      background-color: var(--brand-hover);
+      border-color: var(--brand-hover);
+    }
+
+    .btn-secondary {
+      background-color: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background-color: var(--elev);
+      border-color: #CBD5E1;
+    }
+
+    .btn-sm {
+      padding: 5px 12px;
+      font-size: 12px;
+      border-radius: 4px;
+    }
+
+    /* Components: Cards */
+    .card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+    }
+
+    /* Stats Grid */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+    }
+    .stat-card.total::before { background-color: var(--muted); }
+    .stat-card.safe::before { background-color: var(--safe); }
+    .stat-card.warn::before { background-color: var(--warn); }
+    .stat-card.high::before { background-color: var(--high); }
+
+    .stat-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .stat-value {
+      font-family: var(--font-heading);
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    /* Quick Action Cards */
+    .action-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .action-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.15s ease;
+    }
+    .action-card:hover {
+      border-color: var(--brand);
+      background-color: var(--elev);
+      transform: translateY(-1px);
+    }
+    .action-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    .action-desc {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .action-arrow {
+      color: var(--brand);
+      transition: transform 0.15s ease;
+    }
+    .action-card:hover .action-arrow {
+      transform: translateX(4px);
+    }
+
+    /* Components: Risk Pills & Dots */
+    .risk-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border: 1px solid transparent;
+    }
+    .risk-pill.safe {
+      background-color: #DCFCE7;
+      color: var(--safe);
+      border-color: #BBF7D0;
+    }
+    .risk-pill.warn {
+      background-color: #FEF3C7;
+      color: var(--warn);
+      border-color: #FDE68A;
+    }
+    .risk-pill.high {
+      background-color: #FEE2E2;
+      color: var(--high);
+      border-color: #FECACA;
+    }
+    .risk-pill.unknown {
+      background-color: #F1F5F9;
+      color: var(--unknown);
+      border-color: #CBD5E1;
+    }
+
+    .risk-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .risk-dot.safe { background-color: var(--safe); }
+    .risk-dot.warn { background-color: var(--warn); }
+    .risk-dot.high { background-color: var(--high); }
+    .risk-dot.unknown { background-color: var(--unknown); }
+
+    /* Scan Rows (Table-like list) */
+    .scan-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .scan-row {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: background-color 0.15s ease;
+    }
+    .scan-row:hover {
+      background-color: var(--elev);
+    }
+
+    .scan-row-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .scan-row-name {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .scan-row-time {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .scan-row-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    /* Segmented Control (New Scan Modes) */
+    .segmented-control {
+      display: flex;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px;
+      gap: 4px;
+      margin-bottom: 24px;
+    }
+
+    .segment-btn {
+      flex: 1;
+      padding: 8px 16px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-align: center;
+    }
+    .segment-btn:hover {
+      color: var(--text);
+    }
+    .segment-btn.active {
+      background-color: var(--elev);
+      color: var(--brand);
+      border: 1px solid var(--border);
+    }
+
+    /* Form & Input Elements */
+    .form-group {
+      margin-bottom: 20px;
+    }
+    .form-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .text-input {
+      width: 100%;
+      background-color: var(--elev);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 14px;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      transition: border-color 0.15s ease;
+    }
+    .text-input:focus {
+      border-color: var(--brand);
+      outline: none;
+    }
+
+    /* Chips */
+    .chip-container {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .chip-label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .chip {
+      background-color: var(--elev);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .chip:hover {
+      color: var(--brand);
+      border-color: var(--brand);
+    }
+
+    /* Drop Zone */
+    .dropzone {
+      border: 2px dashed var(--border);
+      background-color: var(--elev);
+      border-radius: 8px;
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--brand);
+      background-color: #EEF2FF;
+    }
+    .dropzone-icon {
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .dropzone-title {
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    .dropzone-desc {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .file-preview {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 16px;
+      padding: 6px 12px;
+      background-color: var(--elev);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--brand);
+    }
+
+    /* Results Header Row */
+    .results-hero {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 20px;
+      margin-bottom: 28px;
+    }
+
+    .gauge-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .gauge-wrapper {
+      position: relative;
+      width: 150px;
+      height: 150px;
+      margin-bottom: 12px;
+    }
+
+    .gauge-svg {
+      transform: rotate(-90deg);
+      width: 100%;
+      height: 100%;
+    }
+
+    .gauge-bg {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 10;
+    }
+
+    .gauge-fill {
+      fill: none;
+      stroke: var(--safe);
+      stroke-width: 10;
+      stroke-linecap: round;
+      stroke-dasharray: 377;
+      stroke-dashoffset: 377;
+      transition: stroke-dashoffset 0.8s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.3s ease;
+    }
+
+    .gauge-center {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .gauge-score {
+      font-family: var(--font-heading);
+      font-size: 38px;
+      font-weight: 700;
+      line-height: 1;
+      color: var(--text);
+    }
+
+    .gauge-max {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      margin-top: 2px;
+    }
+
+    .summary-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .summary-title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .summary-pkg {
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .summary-ver {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--muted);
+      background-color: var(--elev);
+      padding: 2px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+
+    .metrics-pills {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .metric-pill {
+      font-size: 12px;
+      color: var(--muted);
+      background-color: var(--elev);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 4px;
+    }
+    .metric-pill strong {
+      color: var(--text);
+    }
+
+    .verdict-callout {
+      padding: 12px 14px;
+      background-color: var(--elev);
+      border-left: 4px solid var(--safe);
+      border-radius: 0 4px 4px 0;
+      font-size: 13px;
+      color: var(--text);
+      margin-bottom: 18px;
+    }
+
+    .summary-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Results Tabs */
+    .tab-header {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+
+    .tab-btn {
+      padding: 10px 16px;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--muted);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover {
+      color: var(--text);
+    }
+    .tab-btn.active {
+      color: var(--brand);
+      border-bottom-color: var(--brand);
+    }
+    .tab-badge {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      background-color: var(--elev);
+      padding: 1px 6px;
+      border-radius: 9999px;
+      color: var(--muted);
+    }
+    .tab-badge.danger {
+      background-color: #FEE2E2;
+      color: var(--high);
+      border: 1px solid #FECACA;
+    }
+
+    .empty-line {
+      font-size: 13px;
+      color: var(--muted);
+      padding: 24px;
+      text-align: center;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    /* Finding / CVE Card */
+    .finding-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+    }
+    .finding-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .finding-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .finding-loc {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .code-box {
+      background-color: var(--elev);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 8px 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text);
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    /* Graph Screen */
+    .graph-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .graph-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .graph-legend {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .graph-wrapper {
+      position: relative;
+      width: 100%;
+    }
+    #graph-canvas {
+      width: 100%;
+      height: 420px;
+      background-color: #F8FAFC;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      display: block;
+      cursor: default;
+    }
+    .graph-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+      font-size: 12px;
+      color: var(--text);
+      z-index: 20;
+      display: none;
+      min-width: 190px;
+    }
+    .graph-tooltip .gt-name {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+    .graph-tooltip .gt-rule {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .graph-tooltip .gt-status {
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* History Filter Bar */
+    .filter-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .filter-chip {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 9999px;
+      padding: 4px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .filter-chip:hover {
+      color: var(--text);
+    }
+    .filter-chip.active {
+      background-color: #EEF2FF;
+      color: var(--brand);
+      border-color: var(--brand);
+    }
+
+    /* Preferences Toggles */
+    .pref-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .pref-item {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+    }
+    .pref-info h3 {
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+    .pref-info p {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .toggle {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .toggle input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .toggle-slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: var(--elev);
+      border: 1px solid var(--border);
+      transition: 0.2s;
+      border-radius: 24px;
+    }
+    .toggle-slider::before {
+      position: absolute;
+      content: "";
+      height: 16px;
+      width: 16px;
+      left: 3px;
+      bottom: 3px;
+      background-color: var(--muted);
+      transition: 0.2s;
+      border-radius: 50%;
+    }
+    .toggle input:checked + .toggle-slider {
+      background-color: #EEF2FF;
+      border-color: var(--brand);
+    }
+    .toggle input:checked + .toggle-slider::before {
+      transform: translateX(20px);
+      background-color: var(--brand);
+    }
+
+    /* Error Notification Banner */
+    .error-banner {
+      background-color: #FEF2F2;
+      border: 1px solid #FECACA;
+      border-radius: 6px;
+      padding: 12px 16px;
+      color: var(--high);
+      font-size: 14px;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .error-banner.hidden {
+      display: none;
+    }
+
+    /* History Navigation Tabs */
+    .history-tabs {
+      display: flex;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 18px;
+    }
+    .history-tab-btn {
+      padding: 8px 16px;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--muted);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s ease;
+    }
+    .history-tab-btn:hover {
+      color: var(--text);
+    }
+    .history-tab-btn.active {
+      color: var(--brand);
+      border-bottom-color: var(--brand);
+    }
+
+    /* Modal Dialog for Laptop Install Audits */
+    .modal-backdrop {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(4px);
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.hidden {
+      display: none;
+    }
+    .modal-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 760px;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
+      overflow: hidden;
+    }
+    .modal-header {
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-body {
+      padding: 20px 24px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .modal-footer {
+      padding: 14px 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+      background: var(--elev);
+    }
+    .install-dep-card {
+      background: var(--elev);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+    .install-dep-card.blocked {
+      border-color: #FECACA;
+      background: #FEF2F2;
+    }
+
+    /* Responsive Below 820px (Bottom Nav Bar) */
+    @media (max-width: 820px) {
+      body {
+        flex-direction: column;
+      }
+      #sidebar {
+        width: 100%;
+        height: 60px;
+        top: auto;
+        bottom: 0;
+        border-right: none;
+        border-top: 1px solid var(--border);
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-around;
+        background-color: var(--surface);
+      }
+      .sidebar-brand, .sidebar-footer, .nav-group-label {
+        display: none !important;
+      }
+      .sidebar-nav {
+        flex-direction: row;
+        width: 100%;
+        padding: 0;
+        gap: 0;
+        justify-content: space-around;
+      }
+      .nav-list {
+        flex-direction: row;
+        width: 100%;
+        justify-content: space-around;
+      }
+      .nav-item a {
+        flex-direction: column;
+        gap: 4px;
+        padding: 6px 8px;
+        font-size: 10px;
+        border-left: none;
+        border-top: 3px solid transparent;
+      }
+      .nav-item a.active {
+        border-left: none;
+        border-top: 3px solid var(--brand);
+      }
+      #main-content {
+        margin-left: 0;
+        padding: 20px 16px 84px 16px;
+        max-width: 100%;
+      }
+      .stat-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .action-grid {
+        grid-template-columns: 1fr;
+      }
+      .results-hero {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Accessibility: Reduced Motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==========================================================================
+       SIDEBAR NAVIGATION
+       ========================================================================== -->
+  <aside id="sidebar" aria-label="Main Navigation">
+    <div class="sidebar-brand">
+      <div class="brand-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </div>
+      <div class="brand-title">PackGuard</div>
+      <div class="brand-tag">v1.0</div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <!-- Group 1: Home -->
+      <div>
+        <ul class="nav-list">
+          <li class="nav-item">
+            <a href="#home" id="nav-home" class="active" aria-label="Home Dashboard">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              <span>Home</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Group 2: Scan -->
+      <div>
+        <div class="nav-group-label">Scan</div>
+        <ul class="nav-list">
+          <li class="nav-item">
+            <a href="#new-scan" id="nav-new-scan" aria-label="New Scan">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span>New scan</span>
+            </a>
+          </li>
+          <li class="nav-item">
+            <a href="#results" id="nav-results" aria-label="Scan Results">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+              <span>Results</span>
+            </a>
+          </li>
+          <li class="nav-item">
+            <a href="#graph" id="nav-graph" aria-label="Dependency Graph">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+              <span>Dependency graph</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Group 3: Library -->
+      <div>
+        <div class="nav-group-label">Library</div>
+        <ul class="nav-list">
+          <li class="nav-item">
+            <a href="#history" id="nav-history" aria-label="Scan History">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <span>History</span>
+            </a>
+          </li>
+          <li class="nav-item">
+            <a href="#history?tab=installs" id="nav-installs" aria-label="Laptop Installs">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              <span>Laptop installs</span>
+            </a>
+          </li>
+          <li class="nav-item">
+            <a href="#preferences" id="nav-preferences" aria-label="User Preferences">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Preferences</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </nav>
+
+    <!-- Sidebar Footer Health Indicator -->
+    <div class="sidebar-footer">
+      <div class="health-pill" id="backend-status-pill">
+        <span class="health-dot" id="backend-dot"></span>
+        <span id="backend-text">Checking backend...</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==========================================================================
+       MAIN CONTENT ROUTER CONTAINER
+       ========================================================================== -->
+  <main id="main-content">
+    <div class="page-container">
+      
+      <!-- Global Error Banner -->
+      <div id="global-error" class="error-banner hidden" role="alert">
+        <span id="global-error-msg">Scan failed. Check that the backend is running.</span>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="hideError()">Dismiss</button>
+      </div>
+
+      <!-- SCREEN 1: HOME -->
+      <section id="screen-home" class="screen-view">
+        <header class="page-header">
+          <h1>Security Intelligence</h1>
+          <p>Continuous AI-driven PyPI package supply chain auditing and malware detection</p>
+        </header>
+
+        <!-- 4 Stat Cards -->
+        <div class="stat-grid">
+          <div class="stat-card total">
+            <div class="stat-label">Total Scans</div>
+            <div class="stat-value" id="stat-total">0</div>
+          </div>
+          <div class="stat-card safe">
+            <div class="stat-label">Safe Packages</div>
+            <div class="stat-value" id="stat-safe" style="color: var(--safe);">0</div>
+          </div>
+          <div class="stat-card warn">
+            <div class="stat-label">Suspicious</div>
+            <div class="stat-value" id="stat-warn" style="color: var(--warn);">0</div>
+          </div>
+          <div class="stat-card high">
+            <div class="stat-label">High Risk</div>
+            <div class="stat-value" id="stat-high" style="color: var(--high);">0</div>
+          </div>
+        </div>
+
+        <!-- 2 Action Cards -->
+        <div class="action-grid">
+          <a href="#new-scan?mode=name" class="action-card">
+            <div>
+              <div class="action-title">Scan a PyPI Package</div>
+              <div class="action-desc">Analyze a package by registry name, query CVEs, and run AST heuristic models</div>
+            </div>
+            <div class="action-arrow">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+          <a href="#new-scan?mode=file" class="action-card">
+            <div>
+              <div class="action-title">Upload a File</div>
+              <div class="action-desc">Upload requirements.txt or inspect an offline wheel (.whl) / zip archive</div>
+            </div>
+            <div class="action-arrow">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        </div>
+
+        <!-- Recent Scans List -->
+        <div class="card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2 style="font-size: 16px;">Recent Scans</h2>
+            <a href="#history" class="btn btn-sm btn-secondary">View all history</a>
+          </div>
+          <div id="home-recent-list" class="scan-list">
+            <!-- Dynamically populated rows -->
+            <div class="empty-line">No recent package scans recorded yet.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 2: NEW SCAN -->
+      <section id="screen-new-scan" class="screen-view" style="display: none;">
+        <header class="page-header">
+          <h1>New Package Scan</h1>
+          <p>Scan a single PyPI release, batch audit requirements, or inspect an unreleased archive</p>
+        </header>
+
+        <!-- Segmented Control with 3 Modes -->
+        <div class="segmented-control" role="tablist">
+          <button type="button" class="segment-btn active" id="seg-btn-name" onclick="setScanMode('name')" role="tab" aria-selected="true">PyPI package name</button>
+          <button type="button" class="segment-btn" id="seg-btn-req" onclick="setScanMode('requirements')" role="tab" aria-selected="false">requirements.txt</button>
+          <button type="button" class="segment-btn" id="seg-btn-archive" onclick="setScanMode('archive')" role="tab" aria-selected="false">Package archive (.whl/.zip)</button>
+        </div>
+
+        <!-- Mode A: PyPI Name -->
+        <div id="mode-panel-name" class="card">
+          <form id="form-scan-name" onsubmit="handleNameScan(event)">
+            <div class="form-group">
+              <label for="input-pkg-name" class="form-label">PyPI Package Name</label>
+              <div style="display: flex; gap: 10px;">
+                <input type="text" id="input-pkg-name" class="text-input" placeholder="e.g. requests, urllib3, flask..." required autocomplete="off">
+                <button type="submit" id="btn-run-scan" class="btn btn-brand" style="min-width: 130px;">
+                  <span>Run scan</span>
+                </button>
+              </div>
+              <div class="chip-container">
+                <span class="chip-label">Quick samples:</span>
+                <button type="button" class="chip" onclick="fillAndScan('requests')">requests</button>
+                <button type="button" class="chip" onclick="fillAndScan('urllib3')">urllib3</button>
+                <button type="button" class="chip" onclick="fillAndScan('flask')">flask</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Mode B: requirements.txt -->
+        <div id="mode-panel-req" class="card" style="display: none;">
+          <div class="form-group">
+            <label class="form-label">Upload requirements.txt</label>
+            <div class="dropzone" id="dropzone-req" onclick="document.getElementById('file-input-req').click()">
+              <input type="file" id="file-input-req" accept=".txt" style="display: none;" onchange="handleFileChosen(this, 'req')">
+              <div class="dropzone-icon">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </div>
+              <div class="dropzone-title">Drag & drop your requirements.txt file here</div>
+              <div class="dropzone-desc">or click to browse from your workstation</div>
+              <div id="file-preview-req" class="file-preview" style="display: none;"></div>
+            </div>
+          </div>
+          <div style="display: flex; justify-content: flex-end; margin-top: 16px;">
+            <button type="button" id="btn-scan-req" class="btn btn-brand" disabled onclick="handleReqScan()">
+              <span>Scan file</span>
+            </button>
+          </div>
+          <!-- Batch Scan Results Container -->
+          <div id="req-batch-results" style="margin-top: 24px; display: none;">
+            <h3 style="font-size: 14px; margin-bottom: 12px;" id="req-batch-count">0 packages scanned</h3>
+            <div id="req-batch-list" class="scan-list"></div>
+          </div>
+        </div>
+
+        <!-- Mode C: Package Archive -->
+        <div id="mode-panel-archive" class="card" style="display: none;">
+          <div class="form-group">
+            <label class="form-label">Upload Binary Package Archive</label>
+            <div class="dropzone" id="dropzone-archive" onclick="document.getElementById('file-input-archive').click()">
+              <input type="file" id="file-input-archive" accept=".whl,.zip,.tar.gz,.tgz" style="display: none;" onchange="handleFileChosen(this, 'archive')">
+              <div class="dropzone-icon">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+              </div>
+              <div class="dropzone-title">Select wheel (.whl) or tarball/zip (.zip, .tar.gz)</div>
+              <div class="dropzone-desc">Decompresses safely in sandbox and scans AST nodes</div>
+              <div id="file-preview-archive" class="file-preview" style="display: none;"></div>
+            </div>
+          </div>
+          <div style="display: flex; justify-content: flex-end; margin-top: 16px;">
+            <button type="button" id="btn-scan-archive" class="btn btn-brand" disabled onclick="handleArchiveScan()">
+              <span>Scan archive</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 3: RESULTS -->
+      <section id="screen-results" class="screen-view" style="display: none;">
+        <header class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start;">
+          <div>
+            <h1>Scan Results</h1>
+            <p>Diagnostic breakdown of AST features, known CVE advisories, and hallucination metrics</p>
+          </div>
+          <a href="#new-scan" class="btn btn-sm btn-secondary">New scan</a>
+        </header>
+
+        <div id="results-empty" class="empty-line" style="display: none;">
+          No active scan results. <a href="#new-scan" style="color: var(--brand);">Scan a package</a> to see results here.
+        </div>
+
+        <div id="results-content">
+          <!-- Top Row Hero: Gauge + Summary -->
+          <div class="results-hero">
+            <!-- Gauge Card -->
+            <div class="gauge-card">
+              <div class="gauge-wrapper" aria-label="Risk Score Gauge">
+                <svg class="gauge-svg" viewBox="0 0 140 140">
+                  <circle class="gauge-bg" cx="70" cy="70" r="60"/>
+                  <circle class="gauge-fill" id="res-gauge-circle" cx="70" cy="70" r="60"/>
+                </svg>
+                <div class="gauge-center">
+                  <div class="gauge-score" id="res-gauge-score">0</div>
+                  <div class="gauge-max">/ 100</div>
+                </div>
+              </div>
+              <div id="res-risk-badge" class="risk-pill safe">Safe</div>
+            </div>
+
+            <!-- Summary Card -->
+            <div class="summary-card">
+              <div>
+                <div class="summary-title-row">
+                  <div class="summary-pkg" id="res-pkg-name">package</div>
+                  <div class="summary-ver" id="res-pkg-version">v1.0.0</div>
+                </div>
+
+                <div class="metrics-pills">
+                  <div class="metric-pill"><strong id="res-cve-count">0</strong> CVE Advisories</div>
+                  <div class="metric-pill"><strong id="res-finding-count">0</strong> Code Findings</div>
+                  <div class="metric-pill"><strong id="res-dep-count">0</strong> Dependencies</div>
+                </div>
+
+                <div class="verdict-callout" id="res-verdict-callout">
+                  Package has clean static AST characteristics.
+                </div>
+
+                <div id="res-highest-finding" style="padding: 10px 14px; background-color: var(--elev); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 18px; font-size: 13px;">
+                  <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px;">Highest-Severity Finding</div>
+                  <div id="res-highest-finding-body" style="color: var(--text);">No findings or known CVEs detected.</div>
+                </div>
+              </div>
+
+              <div class="summary-actions">
+                <button type="button" class="btn btn-sm btn-brand" onclick="navigateToGraph()">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                  <span>View dependency graph</span>
+                </button>
+                <button type="button" id="btn-export-pdf" class="btn btn-sm btn-secondary" onclick="exportPdfReport()">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span id="btn-export-pdf-text">Export PDF report</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="viewRiskRankChart()" title="View Risk Rank Bar Chart">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                  <span>Risk Rank Chart</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Tabs Row -->
+          <div class="card" style="padding: 0; overflow: hidden;">
+            <div class="tab-header" role="tablist">
+              <button type="button" class="tab-btn active" id="tab-btn-overview" onclick="switchResultTab('overview')" role="tab">
+                <span>Overview</span>
+                <span class="tab-badge" id="badge-tab-overview">Slopsquat: Clear</span>
+              </button>
+              <button type="button" class="tab-btn" id="tab-btn-vulns" onclick="switchResultTab('vulns')" role="tab">
+                <span>Vulnerabilities</span>
+                <span class="tab-badge" id="badge-tab-vulns">0</span>
+              </button>
+              <button type="button" class="tab-btn" id="tab-btn-findings" onclick="switchResultTab('findings')" role="tab">
+                <span>Code findings</span>
+                <span class="tab-badge" id="badge-tab-findings">0</span>
+              </button>
+            </div>
+
+            <div style="padding: 20px;">
+              <!-- Tab Panel 1: Overview (AI Hallucination & Signals) -->
+              <div id="panel-tab-overview">
+                <div class="card" style="background-color: var(--elev); margin-bottom: 16px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                    <div style="font-weight: 600; font-size: 13px;">AI-Hallucination Slopsquat Analysis</div>
+                    <span id="res-slop-status" class="risk-pill safe">Negative</span>
+                  </div>
+                  <p id="res-slop-desc" style="font-size: 13px; color: var(--muted); margin-bottom: 10px;">
+                    No LLM hallucination convention patterns detected for this package name.
+                  </p>
+                  <div style="font-size: 11px; font-family: var(--font-mono); color: var(--muted);">
+                    Confidence score: <span id="res-slop-conf">0%</span> · Heuristic Proxy Detector
+                  </div>
+                </div>
+
+                <h3 style="font-size: 13px; margin-bottom: 10px; color: var(--muted); text-transform: uppercase;">Diagnostic Explanation</h3>
+                <div id="res-explanation-list" style="display: flex; flex-direction: column; gap: 6px;"></div>
+              </div>
+
+              <!-- Tab Panel 2: Vulnerabilities -->
+              <div id="panel-tab-vulns" style="display: none;">
+                <div id="res-vulns-list"></div>
+              </div>
+
+              <!-- Tab Panel 3: Code findings -->
+              <div id="panel-tab-findings" style="display: none;">
+                <div id="res-findings-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 4: DEPENDENCY GRAPH -->
+      <section id="screen-graph" class="screen-view" style="display: none;">
+        <header class="page-header">
+          <h1>Dependency Graph</h1>
+          <p>Recursive supply chain tree mapping local blast radius and degree centrality</p>
+        </header>
+
+        <div id="graph-empty" class="empty-line" style="display: none;">
+          Scan a package first to see what it depends on.
+        </div>
+
+        <div id="graph-content" class="graph-card">
+          <div class="graph-header">
+            <div>
+              <span style="font-size: 14px; font-weight: 600;" id="graph-pkg-label">Root Package</span>
+              <span class="brand-tag" style="margin-left: 8px;">Depth ≤ 3</span>
+            </div>
+            <div class="graph-legend">
+              <div class="legend-item"><span class="risk-dot safe"></span><span>Safe (Scanned)</span></div>
+              <div class="legend-item"><span class="risk-dot warn"></span><span>Suspicious</span></div>
+              <div class="legend-item"><span class="risk-dot high"></span><span>High Risk</span></div>
+              <div class="legend-item"><span class="risk-dot unknown"></span><span>Not scanned</span></div>
+            </div>
+          </div>
+
+          <div class="graph-wrapper">
+            <canvas id="graph-canvas" width="940" height="420" aria-label="Interactive Dependency Graph Canvas"></canvas>
+            <div id="graph-tooltip" class="graph-tooltip" role="tooltip"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 5: HISTORY -->
+      <section id="screen-history" class="screen-view" style="display: none;">
+        <header class="page-header">
+          <h1>Scan & Install History</h1>
+          <p>Audit trail of all PyPI package scans and laptop install-gate decisions</p>
+        </header>
+
+        <!-- Top Tabs: Package Scans vs Laptop Installs -->
+        <div class="history-tabs" role="tablist">
+          <button type="button" class="history-tab-btn active" id="tab-hist-scans" onclick="switchHistoryTab('scans')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>Package Scans</span>
+          </button>
+          <button type="button" class="history-tab-btn" id="tab-hist-installs" onclick="switchHistoryTab('installs')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <span>Laptop Installs</span>
+          </button>
+        </div>
+
+        <!-- Panel A: Package Scans History -->
+        <div id="panel-hist-scans">
+          <!-- Filter Chips -->
+          <div class="filter-bar" role="toolbar" aria-label="Filter Scans by Risk Level">
+            <button type="button" class="filter-chip active" id="chip-all" onclick="filterHistory(null)">All</button>
+            <button type="button" class="filter-chip" id="chip-safe" onclick="filterHistory('safe')">Safe</button>
+            <button type="button" class="filter-chip" id="chip-suspicious" onclick="filterHistory('suspicious')">Suspicious</button>
+            <button type="button" class="filter-chip" id="chip-high_risk" onclick="filterHistory('high_risk')">High risk</button>
+          </div>
+
+          <!-- History Items List -->
+          <div class="card" style="padding: 16px;">
+            <div id="history-items-list" class="scan-list">
+              <div class="empty-line">Loading history...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel B: Laptop Installs Audits -->
+        <div id="panel-hist-installs" style="display: none;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <div style="font-size: 13px; color: var(--muted);">Interception audits from linked laptop agents running <code class="mono">pip install</code>.</div>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="loadInstallsHistory()">Refresh</button>
+          </div>
+          <div class="card" style="padding: 16px;">
+            <div id="installs-items-list" class="scan-list">
+              <div class="empty-line">Loading laptop install audits...</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 6: PREFERENCES -->
+      <section id="screen-preferences" class="screen-view" style="display: none;">
+        <header class="page-header">
+          <h1>Preferences</h1>
+          <p>Local client configuration and scanner tuning</p>
+        </header>
+
+        <div class="pref-list">
+          <div class="pref-item">
+            <div class="pref-info">
+              <h3>Real-time Risk Alerts</h3>
+              <p>Notify analyst immediately when monitored packages register new high-severity CVEs</p>
+            </div>
+            <label class="toggle" aria-label="Toggle Real-time Risk Alerts">
+              <input type="checkbox" id="pref-risk-alerts" onchange="savePreferences()">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="pref-item">
+            <div class="pref-info">
+              <h3>Weekly Re-scan Verification</h3>
+              <p>Periodically re-evaluate watched dependencies against updated threat heuristics</p>
+            </div>
+            <label class="toggle" aria-label="Toggle Weekly Re-scan Verification">
+              <input type="checkbox" id="pref-weekly-rescan" onchange="savePreferences()">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="pref-item">
+            <div class="pref-info">
+              <h3>3-Level Dependency Depth Cap</h3>
+              <p>Limit recursive graph walks to depth 3 to ensure sub-second response times</p>
+            </div>
+            <label class="toggle" aria-label="Toggle 3-Level Dependency Depth Cap">
+              <input type="checkbox" id="pref-depth-cap" onchange="savePreferences()">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Modal for Install Decision Details -->
+      <div id="install-modal" class="modal-backdrop hidden" onclick="if(event.target===this)closeInstallModal()">
+        <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-install-title">
+          <div class="modal-header">
+            <div>
+              <h2 id="modal-install-title" style="font-size: 16px;">Install Decision Audit</h2>
+              <div id="modal-install-sub" style="font-size: 12px; color: var(--muted); margin-top: 2px;"></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="closeInstallModal()" aria-label="Close modal">✕</button>
+          </div>
+          <div class="modal-body" id="modal-install-body">
+            <div class="empty-line">Loading details...</div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeInstallModal()">Close</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- ==========================================================================
+       JAVASCRIPT ARCHITECTURE
+       ========================================================================== -->
+  <script>
+    /* --------------------------------------------------------------------------
+       1. Global State & Constants
+       -------------------------------------------------------------------------- */
+    const API_BASE = window.location.origin.startsWith("http")
+      ? window.location.origin
+      : "http://127.0.0.1:8000";
+
+    const AUTH_HEADER = "Bearer dev:analyst_uid:analyst@packguard.local";
+
+    const state = {
+      currentScan: null,
+      graphData: null,
+      historyItems: [],
+      historyFilter: null,
+      installsItems: [],
+      activeHistoryTab: "scans",
+      selectedReqFile: null,
+      selectedArchiveFile: null,
+      preferences: {
+        riskAlerts: true,
+        weeklyRescan: true,
+        depthCap: true
+      }
+    };
+
+    /* --------------------------------------------------------------------------
+       2. Utilities (Risk Derivation & String Escaping)
+       -------------------------------------------------------------------------- */
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    /**
+     * DERIVE RISK LEVEL (Single source of truth)
+     * score >= 70: high
+     * score >= 30: suspicious (warn)
+     * else: safe
+     */
+    function getRisk(score) {
+      const num = Number(score) || 0;
+      if (num >= 70) {
+        return {
+          level: "high",
+          label: "High Risk",
+          color: "var(--high)",
+          hex: "#B91C1C",
+          badgeClass: "high",
+          calloutBorder: "var(--high)"
+        };
+      }
+      if (num >= 30) {
+        return {
+          level: "warn",
+          label: "Suspicious",
+          color: "var(--warn)",
+          hex: "#B45309",
+          badgeClass: "warn",
+          calloutBorder: "var(--warn)"
+        };
+      }
+      return {
+        level: "safe",
+        label: "Safe",
+        color: "var(--safe)",
+        hex: "#15803D",
+        badgeClass: "safe",
+        calloutBorder: "var(--safe)"
+      };
+    }
+
+    function formatTime(isoStr) {
+      if (!isoStr) return "recently";
+      try {
+        const d = new Date(isoStr);
+        const diffMs = Date.now() - d.getTime();
+        const mins = Math.floor(diffMs / 60000);
+        if (mins < 1) return "just now";
+        if (mins < 60) return `${mins}m ago`;
+        const hrs = Math.floor(mins / 60);
+        if (hrs < 24) return `${hrs}h ago`;
+        return `${Math.floor(hrs / 24)}d ago`;
+      } catch (_) {
+        return "recently";
+      }
+    }
+
+    function showError(msg) {
+      const banner = document.getElementById("global-error");
+      const text = document.getElementById("global-error-msg");
+      text.textContent = msg || "Scan failed. Check that the backend is running.";
+      banner.classList.remove("hidden");
+    }
+
+    function hideError() {
+      document.getElementById("global-error").classList.add("hidden");
+    }
+
+    /* --------------------------------------------------------------------------
+       3. API Client Module
+       -------------------------------------------------------------------------- */
+    const ApiClient = {
+      async health() {
+        const res = await fetch(`${API_BASE}/api/v1/health`, {
+          signal: AbortSignal.timeout(3500)
+        });
+        if (!res.ok) throw new Error("Health check failed");
+        return await res.json();
+      },
+
+      async scanPackage(packageName, version = null) {
+        const res = await fetch(`${API_BASE}/api/v1/scan/package`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": AUTH_HEADER
+          },
+          body: JSON.stringify({ packageName, version }),
+          signal: AbortSignal.timeout(60000)
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          throw new Error(err.detail || `Scan failed (${res.status})`);
+        }
+        return await res.json();
+      },
+
+      async scanRequirements(file) {
+        const formData = new FormData();
+        formData.append("requirements_file", file);
+        const res = await fetch(`${API_BASE}/api/v1/scan/package`, {
+          method: "POST",
+          headers: { "Authorization": AUTH_HEADER },
+          body: formData,
+          signal: AbortSignal.timeout(90000)
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          throw new Error(err.detail || `Requirements scan failed (${res.status})`);
+        }
+        return await res.json();
+      },
+
+      async scanArchive(file) {
+        const formData = new FormData();
+        formData.append("package_file", file);
+        const res = await fetch(`${API_BASE}/api/v1/scan/package`, {
+          method: "POST",
+          headers: { "Authorization": AUTH_HEADER },
+          body: formData,
+          signal: AbortSignal.timeout(90000)
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          throw new Error(err.detail || `Archive scan failed (${res.status})`);
+        }
+        return await res.json();
+      },
+
+      async getHistory(limit = 20, cursor = null, riskLevel = null) {
+        const params = new URLSearchParams();
+        params.set("limit", String(limit));
+        if (cursor) params.set("cursor", cursor);
+        if (riskLevel) params.set("riskLevel", riskLevel);
+        const res = await fetch(`${API_BASE}/api/v1/scan/history?${params.toString()}`, {
+          headers: { "Authorization": AUTH_HEADER }
+        });
+        if (!res.ok) throw new Error("Could not fetch history");
+        return await res.json();
+      },
+
+      async getDependencyGraph(packageName, maxDepth = 2) {
+        const res = await fetch(`${API_BASE}/api/v1/scan/dependency-graph/${encodeURIComponent(packageName)}?maxDepth=${maxDepth}`, {
+          headers: { "Authorization": AUTH_HEADER },
+          signal: AbortSignal.timeout(20000)
+        });
+        if (!res.ok) throw new Error("Could not fetch dependency graph");
+        return await res.json();
+      },
+
+      async downloadPdfReport(scanId) {
+        const res = await fetch(`${API_BASE}/api/v1/scan/report/${encodeURIComponent(scanId)}/pdf`, {
+          headers: { "Authorization": AUTH_HEADER }
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          throw new Error(err.detail || "PDF generation unavailable");
+        }
+        return await res.blob();
+      },
+
+      async getInstalls(limit = 40, offset = 0) {
+        const res = await fetch(`${API_BASE}/api/v1/installs?limit=${limit}&offset=${offset}`, {
+          headers: { "Authorization": AUTH_HEADER }
+        });
+        if (!res.ok) throw new Error("Could not fetch laptop install audits");
+        return await res.json();
+      },
+
+      async getInstallDetail(installId) {
+        const res = await fetch(`${API_BASE}/api/v1/installs/${encodeURIComponent(installId)}`, {
+          headers: { "Authorization": AUTH_HEADER }
+        });
+        if (!res.ok) throw new Error("Could not fetch install detail");
+        return await res.json();
+      }
+    };
+
+    /* --------------------------------------------------------------------------
+       4. Router & Navigation
+       -------------------------------------------------------------------------- */
+    function handleRoute() {
+      hideError();
+      const hash = window.location.hash || "#home";
+      const [path, query] = hash.split("?");
+      const currentPath = path || "#home";
+
+      // Update sidebar nav items
+      document.querySelectorAll(".nav-item a").forEach(link => {
+        const href = link.getAttribute("href").split("?")[0];
+        link.classList.toggle("active", href === currentPath);
+      });
+
+      // Special highlight for #history?tab=installs
+      const params = new URLSearchParams(query || "");
+      if (currentPath === "#history" && params.get("tab") === "installs") {
+        const navInstalls = document.getElementById("nav-installs");
+        if (navInstalls) navInstalls.classList.add("active");
+        const navHist = document.getElementById("nav-history");
+        if (navHist) navHist.classList.remove("active");
+      }
+
+      // Toggle screens
+      document.querySelectorAll(".screen-view").forEach(el => el.style.display = "none");
+
+      if (currentPath === "#new-scan") {
+        document.getElementById("screen-new-scan").style.display = "block";
+        if (params.get("mode") === "file") {
+          setScanMode("requirements");
+        } else if (params.get("mode") === "archive") {
+          setScanMode("archive");
+        } else {
+          setScanMode("name");
+        }
+      } else if (currentPath === "#results") {
+        document.getElementById("screen-results").style.display = "block";
+        renderResultsView();
+      } else if (currentPath === "#graph") {
+        document.getElementById("screen-graph").style.display = "block";
+        renderGraphView();
+      } else if (currentPath === "#history") {
+        document.getElementById("screen-history").style.display = "block";
+        if (params.get("tab") === "installs") {
+          switchHistoryTab("installs");
+        } else {
+          switchHistoryTab("scans");
+        }
+      } else if (currentPath === "#preferences") {
+        document.getElementById("screen-preferences").style.display = "block";
+        loadPreferencesView();
+      } else {
+        // Default #home
+        document.getElementById("screen-home").style.display = "block";
+        loadHomeDashboard();
+      }
+      window.scrollTo(0, 0);
+    }
+
+    window.addEventListener("hashchange", handleRoute);
+
+    /* --------------------------------------------------------------------------
+       5. Health Check
+       -------------------------------------------------------------------------- */
+    async function checkBackendHealth() {
+      const dot = document.getElementById("backend-dot");
+      const text = document.getElementById("backend-text");
+      try {
+        await ApiClient.health();
+        dot.className = "health-dot online";
+        text.textContent = "Backend online";
+      } catch (_) {
+        dot.className = "health-dot offline";
+        text.textContent = "Backend offline";
+      }
+    }
+
+    /* --------------------------------------------------------------------------
+       6. Home Screen Logic
+       -------------------------------------------------------------------------- */
+    async function loadHomeDashboard() {
+      try {
+        const data = await ApiClient.getHistory(30);
+        const items = data.items || [];
+        state.historyItems = items;
+
+        let safeCount = 0;
+        let warnCount = 0;
+        let highCount = 0;
+
+        items.forEach(it => {
+          const lvl = it.overallRiskLevel || "safe";
+          if (lvl === "high_risk") highCount++;
+          else if (lvl === "suspicious") warnCount++;
+          else safeCount++;
+        });
+
+        document.getElementById("stat-total").textContent = items.length;
+        document.getElementById("stat-safe").textContent = safeCount;
+        document.getElementById("stat-warn").textContent = warnCount;
+        document.getElementById("stat-high").textContent = highCount;
+
+        // Render Recent 4 Scans
+        const recentList = document.getElementById("home-recent-list");
+        recentList.innerHTML = "";
+        const recents = items.slice(0, 4);
+
+        if (recents.length === 0) {
+          recentList.innerHTML = `<div class="empty-line">No scans yet. <a href="#new-scan" style="color: var(--brand);">Start your first scan</a></div>`;
+        } else {
+          recents.forEach(item => {
+            recentList.appendChild(createScanRow(item));
+          });
+        }
+      } catch (err) {
+        console.warn("Failed to refresh home stats:", err);
+      }
+    }
+
+    function createScanRow(item) {
+      const row = document.createElement("div");
+      row.className = "scan-row";
+
+      const name = item.inputPackageName || item.inputFileName || "package-scan";
+      // Map level: high_risk -> high, suspicious -> warn, safe -> safe
+      let riskLevel = "safe";
+      let riskLabel = "Safe";
+      if (item.overallRiskLevel === "high_risk") {
+        riskLevel = "high";
+        riskLabel = "High Risk";
+      } else if (item.overallRiskLevel === "suspicious") {
+        riskLevel = "warn";
+        riskLabel = "Suspicious";
+      }
+
+      const hasScore = item.overallRiskScore !== null && item.overallRiskScore !== undefined;
+      const scoreText = hasScore ? `${Math.round(Number(item.overallRiskScore))}/100` : "—";
+
+      row.innerHTML = `
+        <div class="scan-row-left">
+          <span class="risk-dot ${riskLevel}"></span>
+          <span class="scan-row-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+          <span class="scan-row-time">${escapeHtml(formatTime(item.createdAt))}</span>
+        </div>
+        <div class="scan-row-right">
+          <span class="mono" style="font-size: 13px; font-weight: 600; color: var(--muted);">Score: ${escapeHtml(scoreText)}</span>
+          <span class="risk-pill ${riskLevel}">${escapeHtml(riskLabel)}</span>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="openHistoryItem('${escapeHtml(item.scanId)}', '${escapeHtml(name)}')">Open</button>
+        </div>
+      `;
+      return row;
+    }
+
+    function openHistoryItem(scanId, name) {
+      if (name) {
+        fillAndScan(name);
+      } else {
+        window.location.hash = "#results";
+      }
+    }
+
+    /* --------------------------------------------------------------------------
+       7. New Scan Screen Logic
+       -------------------------------------------------------------------------- */
+    function setScanMode(mode) {
+      document.getElementById("seg-btn-name").classList.toggle("active", mode === "name");
+      document.getElementById("seg-btn-req").classList.toggle("active", mode === "requirements");
+      document.getElementById("seg-btn-archive").classList.toggle("active", mode === "archive");
+
+      document.getElementById("mode-panel-name").style.display = mode === "name" ? "block" : "none";
+      document.getElementById("mode-panel-req").style.display = mode === "requirements" ? "block" : "none";
+      document.getElementById("mode-panel-archive").style.display = mode === "archive" ? "block" : "none";
+    }
+
+    function fillAndScan(name) {
+      document.getElementById("input-pkg-name").value = name;
+      window.location.hash = "#new-scan";
+      setScanMode("name");
+      runPackageScan(name);
+    }
+
+    async function handleNameScan(event) {
+      event.preventDefault();
+      const val = document.getElementById("input-pkg-name").value.trim();
+      if (!val) return;
+      await runPackageScan(val);
+    }
+
+    async function runPackageScan(name) {
+      hideError();
+      state.currentScan = null;
+      state.graphData = null;
+      const btn = document.getElementById("btn-run-scan");
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span>Scanning...</span>`;
+
+      try {
+        const result = await ApiClient.scanPackage(name);
+        state.currentScan = result;
+        // Immediately navigate to results view
+        window.location.hash = "#results";
+
+        // Fetch Graph in the background so it never blocks the Results screen
+        ApiClient.getDependencyGraph(result.packageName || name, 2)
+          .then(g => { state.graphData = g; })
+          .catch(() => { state.graphData = null; });
+      } catch (err) {
+        showError(err.message || "Scan failed. Check that the backend is running.");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+      }
+    }
+
+    function handleFileChosen(input, type) {
+      if (!input.files || !input.files[0]) return;
+      const file = input.files[0];
+      if (type === "req") {
+        state.selectedReqFile = file;
+        const prev = document.getElementById("file-preview-req");
+        prev.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+        prev.style.display = "inline-flex";
+        document.getElementById("btn-scan-req").disabled = false;
+      } else {
+        state.selectedArchiveFile = file;
+        const prev = document.getElementById("file-preview-archive");
+        prev.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+        prev.style.display = "inline-flex";
+        document.getElementById("btn-scan-archive").disabled = false;
+      }
+    }
+
+    async function handleReqScan() {
+      if (!state.selectedReqFile) return;
+      hideError();
+      const btn = document.getElementById("btn-scan-req");
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span>Analyzing file...</span>`;
+
+      try {
+        const res = await ApiClient.scanRequirements(state.selectedReqFile);
+        const batchCont = document.getElementById("req-batch-results");
+        const list = document.getElementById("req-batch-list");
+        batchCont.style.display = "block";
+        document.getElementById("req-batch-count").textContent = `${res.packageCount} packages scanned in requirements.txt`;
+        list.innerHTML = "";
+
+        (res.results || []).forEach(r => {
+          const rk = getRisk(r.riskScore);
+          const row = document.createElement("div");
+          row.className = "scan-row";
+          row.innerHTML = `
+            <div class="scan-row-left">
+              <span class="risk-dot ${rk.badgeClass}"></span>
+              <span class="scan-row-name">${escapeHtml(r.packageName)}</span>
+              <span class="scan-row-time">Threat Score: ${Math.round(r.riskScore)}/100</span>
+            </div>
+            <div class="scan-row-right">
+              <span class="risk-pill ${rk.badgeClass}">${rk.label}</span>
+              <button type="button" class="btn btn-sm btn-secondary" onclick="viewReqPackageResult('${escapeHtml(r.packageName)}')">Open</button>
+            </div>
+          `;
+          list.appendChild(row);
+        });
+
+        // Set the highest risk package as current
+        if (res.results && res.results.length > 0) {
+          const sorted = [...res.results].sort((a,b) => b.riskScore - a.riskScore);
+          state.currentScan = sorted[0];
+        }
+      } catch (err) {
+        showError(err.message || "Requirements scan failed.");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+      }
+    }
+
+    function viewReqPackageResult(pkgName) {
+      fillAndScan(pkgName);
+    }
+
+    async function handleArchiveScan() {
+      if (!state.selectedArchiveFile) return;
+      hideError();
+      const btn = document.getElementById("btn-scan-archive");
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span>Unpacking & analyzing...</span>`;
+
+      try {
+        const result = await ApiClient.scanArchive(state.selectedArchiveFile);
+        state.currentScan = result;
+        state.graphData = null; // Local archive doesn't have PyPI remote graph
+        window.location.hash = "#results";
+      } catch (err) {
+        showError(err.message || "Archive scan failed.");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+      }
+    }
+
+    /* --------------------------------------------------------------------------
+       8. Results Screen Logic
+       -------------------------------------------------------------------------- */
+    function renderResultsView() {
+      const data = state.currentScan;
+      if (!data) {
+        document.getElementById("results-empty").style.display = "block";
+        document.getElementById("results-content").style.display = "none";
+        return;
+      }
+      document.getElementById("results-empty").style.display = "none";
+      document.getElementById("results-content").style.display = "block";
+
+      const risk = getRisk(data.riskScore);
+
+      // Gauge animation & score
+      const score = Math.min(100, Math.max(0, Math.round(data.riskScore)));
+      document.getElementById("res-gauge-score").textContent = score;
+
+      const circle = document.getElementById("res-gauge-circle");
+      const circ = 2 * Math.PI * 60; // r=60 => ~376.99
+      const offset = circ - (score / 100) * circ;
+      circle.style.strokeDasharray = circ;
+      circle.style.strokeDashoffset = offset;
+      circle.style.stroke = risk.hex;
+
+      // Badge
+      const badge = document.getElementById("res-risk-badge");
+      badge.className = `risk-pill ${risk.badgeClass}`;
+      badge.textContent = risk.label;
+
+      // Summary Card
+      document.getElementById("res-pkg-name").textContent = data.packageName || "uploaded-package";
+      document.getElementById("res-pkg-version").textContent = data.packageVersion ? `v${data.packageVersion}` : "v1.0.0";
+
+      const cves = data.knownVulnerabilities || [];
+      const findings = data.findings || [];
+      const deps = data.dependencyTree || [];
+
+      document.getElementById("res-cve-count").textContent = cves.length;
+      document.getElementById("res-finding-count").textContent = findings.length;
+      document.getElementById("res-dep-count").textContent = deps.length;
+
+      // Verdict Callout
+      const callout = document.getElementById("res-verdict-callout");
+      callout.style.borderLeftColor = risk.calloutBorder;
+      const firstExp = (data.explanation && data.explanation.length > 0)
+        ? data.explanation[0]
+        : (risk.level === "safe" ? "Clean static AST profile; no malicious patterns detected." : "Vulnerabilities or heuristic risks detected in package.");
+      callout.textContent = firstExp;
+
+      // Highest-Severity Finding in Summary Box
+      renderHighestSeverityFinding(cves, findings);
+
+      // Update Tab Badges
+      const slop = data.slopsquatAnalysis || {};
+      const tabOverviewBadge = document.getElementById("badge-tab-overview");
+      if (slop.isPossibleSlopsquat) {
+        tabOverviewBadge.className = "tab-badge danger";
+        tabOverviewBadge.textContent = "Slopsquat: Flagged";
+      } else {
+        tabOverviewBadge.className = "tab-badge";
+        tabOverviewBadge.textContent = "Slopsquat: Clear";
+      }
+
+      const tabVulnsBadge = document.getElementById("badge-tab-vulns");
+      tabVulnsBadge.textContent = cves.length;
+      tabVulnsBadge.className = cves.length > 0 ? "tab-badge danger" : "tab-badge";
+
+      const tabFindingsBadge = document.getElementById("badge-tab-findings");
+      tabFindingsBadge.textContent = findings.length;
+      tabFindingsBadge.className = findings.length > 0 ? "tab-badge danger" : "tab-badge";
+
+      // Render Tab Content
+      renderOverviewTab(data);
+      renderVulnsTab(cves);
+      renderFindingsTab(findings);
+
+      // Default active tab: overview
+      switchResultTab("overview");
+    }
+
+    function renderHighestSeverityFinding(cves, findings) {
+      const container = document.getElementById("res-highest-finding-body");
+      if (!container) return;
+
+      const sevRank = { critical: 4, high: 3, medium: 2, low: 1, unknown: 0 };
+      const candidates = [];
+
+      (cves || []).forEach(c => {
+        const rawSev = String(c.severity || "UNKNOWN").toLowerCase();
+        const rank = sevRank[rawSev] !== undefined ? sevRank[rawSev] : 1;
+        candidates.push({
+          rank,
+          sevLabel: rawSev.toUpperCase(),
+          sevClass: rank >= 3 ? "high" : (rank === 2 ? "warn" : "safe"),
+          title: c.cveId || c.cve_id || "CVE Advisory",
+          detail: c.summary || "Known public vulnerability advisory.",
+          isMonoDetail: false
+        });
+      });
+
+      (findings || []).forEach(f => {
+        const rawSev = String(f.severity || "medium").toLowerCase();
+        const rank = sevRank[rawSev] !== undefined ? sevRank[rawSev] : 2;
+        const loc = `${f.filePath || "package"}:${f.lineNumber || 1}`;
+        candidates.push({
+          rank,
+          sevLabel: rawSev.toUpperCase(),
+          sevClass: rank >= 3 ? "high" : (rank === 2 ? "warn" : "safe"),
+          title: f.title || f.category || "Code Finding",
+          detail: loc,
+          isMonoDetail: true
+        });
+      });
+
+      if (candidates.length === 0) {
+        container.innerHTML = `<span style="color: var(--muted);">No code findings or known CVEs detected.</span>`;
+        return;
+      }
+
+      candidates.sort((a, b) => b.rank - a.rank);
+      const top = candidates[0];
+      container.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span class="risk-pill ${top.sevClass}">${escapeHtml(top.sevLabel)}</span>
+          <span style="font-weight: 600; color: var(--text);">${escapeHtml(top.title)}</span>
+          <span class="${top.isMonoDetail ? "mono" : ""}" style="color: var(--muted); font-size: 12px;">${escapeHtml(top.detail)}</span>
+        </div>
+      `;
+    }
+
+    function switchResultTab(tabName) {
+      document.getElementById("tab-btn-overview").classList.toggle("active", tabName === "overview");
+      document.getElementById("tab-btn-vulns").classList.toggle("active", tabName === "vulns");
+      document.getElementById("tab-btn-findings").classList.toggle("active", tabName === "findings");
+
+      document.getElementById("panel-tab-overview").style.display = tabName === "overview" ? "block" : "none";
+      document.getElementById("panel-tab-vulns").style.display = tabName === "vulns" ? "block" : "none";
+      document.getElementById("panel-tab-findings").style.display = tabName === "findings" ? "block" : "none";
+    }
+
+    function renderOverviewTab(data) {
+      const slop = data.slopsquatAnalysis || { isPossibleSlopsquat: false, confidence: 0, reason: "" };
+      const statusPill = document.getElementById("res-slop-status");
+      const desc = document.getElementById("res-slop-desc");
+      const conf = document.getElementById("res-slop-conf");
+
+      if (slop.isPossibleSlopsquat) {
+        statusPill.className = "risk-pill high";
+        statusPill.textContent = "Possible Slopsquat";
+        desc.textContent = slop.reason || "Package exhibits strong syntactic similarity to AI-hallucinated conventions.";
+      } else {
+        statusPill.className = "risk-pill safe";
+        statusPill.textContent = "Negative";
+        desc.textContent = slop.reason || "Package does not match common AI-hallucination conventions.";
+      }
+      conf.textContent = `${slop.confidence || 0}%`;
+
+      const explList = document.getElementById("res-explanation-list");
+      explList.innerHTML = "";
+      const items = data.explanation || [];
+      if (items.length === 0) {
+        explList.innerHTML = `<div class="empty-line">No anomalies flagged by heuristic model.</div>`;
+      } else {
+        items.forEach(exp => {
+          const item = document.createElement("div");
+          item.style.cssText = "font-size: 13px; color: var(--text); padding: 8px 12px; background: var(--elev); border-radius: 4px; border: 1px solid var(--border);";
+          item.textContent = `• ${exp}`;
+          explList.appendChild(item);
+        });
+      }
+    }
+
+    function renderVulnsTab(cves) {
+      const list = document.getElementById("res-vulns-list");
+      list.innerHTML = "";
+      if (!cves || cves.length === 0) {
+        list.innerHTML = `<div class="empty-line">No known vulnerabilities found.</div>`;
+        return;
+      }
+
+      cves.forEach(c => {
+        const sev = (c.severity || "UNKNOWN").toUpperCase();
+        let sevClass = "safe";
+        if (sev === "CRITICAL" || sev === "HIGH") sevClass = "high";
+        else if (sev === "MEDIUM") sevClass = "warn";
+
+        const card = document.createElement("div");
+        card.className = "finding-card";
+        card.innerHTML = `
+          <div class="finding-top">
+            <span style="font-family: var(--font-mono); font-weight: 700; color: var(--text); font-size: 13px;">${escapeHtml(c.cveId || c.cve_id || "CVE")}</span>
+            <span class="risk-pill ${sevClass}">${escapeHtml(sev)}</span>
+          </div>
+          <p style="font-size: 12px; color: var(--text); margin-bottom: 6px;">${escapeHtml(c.summary || "No description available")}</p>
+          <div style="font-size: 11px; color: var(--muted); font-family: var(--font-mono);">
+            ${c.fixedVersion ? `Fixed in version: &ge; ${escapeHtml(c.fixedVersion)}` : `No known fix released`}
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    function renderFindingsTab(findings) {
+      const list = document.getElementById("res-findings-list");
+      list.innerHTML = "";
+      if (!findings || findings.length === 0) {
+        list.innerHTML = `<div class="empty-line">No suspicious code patterns detected.</div>`;
+        return;
+      }
+
+      findings.forEach(f => {
+        const card = document.createElement("div");
+        card.className = "finding-card";
+        card.innerHTML = `
+          <div class="finding-top">
+            <div class="finding-title">${escapeHtml(f.title || f.category || "AST Finding")}</div>
+            <div class="finding-loc">${escapeHtml(f.filePath || "package")}:${escapeHtml(f.lineNumber || 1)}</div>
+          </div>
+          ${f.codeSnippet ? `<div class="code-box"><code>Line ${escapeHtml(f.lineNumber)}: ${escapeHtml(f.codeSnippet)}</code></div>` : ""}
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    function navigateToGraph() {
+      window.location.hash = "#graph";
+    }
+
+    async function exportPdfReport() {
+      const data = state.currentScan;
+      if (!data) return;
+      const scanId = data.scanId || data.scan_id;
+
+      if (!scanId) {
+        openPrintableView(data);
+        return;
+      }
+
+      const btnText = document.getElementById("btn-export-pdf-text");
+      const orig = btnText ? btnText.textContent : "Export PDF report";
+      if (btnText) btnText.textContent = "Downloading...";
+
+      try {
+        const blob = await ApiClient.downloadPdfReport(scanId);
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        const cleanName = (data.packageName || "packguard").replace(/[^a-zA-Z0-9_-]/g, "_");
+        a.download = `packguard_report_${cleanName}_${scanId.substring(0, 8)}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+      } catch (err) {
+        console.warn("Backend PDF download failed, using printable report view:", err);
+        openPrintableView(data);
+      } finally {
+        if (btnText) btnText.textContent = orig;
+      }
+    }
+
+    function openPrintableView(data) {
+      const printWin = window.open("", "_blank");
+      if (!printWin) {
+        alert("Please enable popups to view report print preview.");
+        return;
+      }
+      const risk = getRisk(data.riskScore);
+      printWin.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>PackGuard Security Audit — ${escapeHtml(data.packageName)}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 40px; color: #1e293b; background: #fff; }
+    h1 { border-bottom: 2px solid ${risk.hex}; padding-bottom: 8px; margin-bottom: 12px; }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 4px; font-weight: bold; font-size: 13px; text-transform: uppercase; background: #f1f5f9; color: ${risk.hex}; }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
+    th { background: #f8fafc; }
+  </style>
+</head>
+<body>
+  <h1>PackGuard Security Audit Report</h1>
+  <p><strong>Package:</strong> ${escapeHtml(data.packageName)} (v${escapeHtml(data.packageVersion || '1.0.0')})</p>
+  <p><strong>Threat Score:</strong> ${Math.round(data.riskScore)} / 100 &nbsp;|&nbsp; <strong>Verdict:</strong> <span class="badge">${risk.label}</span></p>
+  <h2>Findings (${(data.findings || []).length})</h2>
+  <ul>${(data.findings || []).map(f => `<li><strong>${escapeHtml(f.category)}:</strong> ${escapeHtml(f.title || '')} (${escapeHtml(f.filePath)}:${escapeHtml(f.lineNumber)})</li>`).join('') || '<li>No suspicious findings.</li>'}</ul>
+  <h2>Known CVEs (${(data.knownVulnerabilities || []).length})</h2>
+  <ul>${(data.knownVulnerabilities || []).map(c => `<li><strong>${escapeHtml(c.cveId || c.cve_id)}:</strong> ${escapeHtml(c.summary || '')}</li>`).join('') || '<li>No known public CVE advisories.</li>'}</ul>
+  <script>window.onload = function() { window.print(); }<\/script>
+</body>
+</html>`);
+      printWin.document.close();
+    }
+
+    function viewRiskRankChart() {
+      const data = state.currentScan;
+      const scanId = data ? (data.scanId || data.scan_id) : null;
+      if (scanId) {
+        window.open(API_BASE + "/api/v1/scan/report/" + encodeURIComponent(scanId) + "/risk-rank", "_blank");
+      } else {
+        window.open(API_BASE + "/api/v1/scan/risk-rank", "_blank");
+      }
+    }
+
+    /* --------------------------------------------------------------------------
+       9. Dependency Graph Screen Logic (Canvas Renderer)
+       -------------------------------------------------------------------------- */
+    async function renderGraphView() {
+      const data = state.currentScan;
+      if (!data || !data.packageName) {
+        document.getElementById("graph-empty").style.display = "block";
+        document.getElementById("graph-content").style.display = "none";
+        return;
+      }
+
+      document.getElementById("graph-empty").style.display = "none";
+      document.getElementById("graph-content").style.display = "block";
+      document.getElementById("graph-pkg-label").textContent = `Package: ${data.packageName}`;
+
+      if (!state.graphData) {
+        try {
+          state.graphData = await ApiClient.getDependencyGraph(data.packageName);
+        } catch (_) {
+          state.graphData = null;
+        }
+      }
+
+      drawCanvasGraph(data.packageName, state.graphData);
+    }
+
+    let graphHitBoxes = [];
+
+    function getNodeVisualState(node, isRoot) {
+      const level = (node && node.riskLevel) ? node.riskLevel : "unknown";
+      const isScanned = isRoot ? true : (node && node.scanned === true && level !== "unknown");
+      if (!isScanned) {
+        return { colorHex: "#64748B", statusText: "Not scanned", scanned: false };
+      }
+      if (level === "high_risk") {
+        return { colorHex: "#B91C1C", statusText: `Scanned · High Risk (${Math.round(node.riskScore || 0)}/100)`, scanned: true };
+      }
+      if (level === "suspicious") {
+        return { colorHex: "#B45309", statusText: `Scanned · Suspicious (${Math.round(node.riskScore || 0)}/100)`, scanned: true };
+      }
+      return { colorHex: "#15803D", statusText: `Scanned · Safe (${Math.round(node.riskScore || 0)}/100)`, scanned: true };
+    }
+
+    function drawCanvasGraph(rootName, graphData) {
+      const canvas = document.getElementById("graph-canvas");
+      const tooltip = document.getElementById("graph-tooltip");
+      if (!canvas) return;
+      if (tooltip) tooltip.style.display = "none";
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+
+      const rect = canvas.getBoundingClientRect();
+      const width = rect.width || 900;
+      const height = 420;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, width, height);
+
+      graphHitBoxes = [];
+
+      const rootScore = state.currentScan?.riskScore || 0;
+      const rootLevel = rootScore >= 70 ? "high_risk" : (rootScore >= 30 ? "suspicious" : "safe");
+      const nodes = (graphData && graphData.nodes && graphData.nodes.length > 0)
+        ? graphData.nodes
+        : [{ id: rootName, label: rootName, packageName: rootName, version: state.currentScan?.packageVersion || "", versionSpec: state.currentScan?.packageVersion ? `==${state.currentScan.packageVersion}` : "Latest", scanned: true, riskLevel: rootLevel, riskScore: rootScore }];
+
+      const rootNode = nodes.find(n => n.id === "n1" || (n.packageName || n.label || n.id).toLowerCase() === rootName.toLowerCase()) || nodes[0];
+      const depNodes = nodes.filter(n => n !== rootNode);
+
+      const rootX = 140;
+      const rootY = height / 2;
+      const depX = Math.max(360, width - 190);
+      const shownDeps = depNodes.slice(0, 8);
+      const depCount = shownDeps.length;
+      const stepY = depCount > 1 ? (height - 100) / (depCount - 1) : 0;
+      const startY = depCount > 1 ? 50 : height / 2;
+
+      // Draw connecting curves first
+      shownDeps.forEach((node, idx) => {
+        const ny = startY + idx * stepY;
+        ctx.beginPath();
+        ctx.moveTo(rootX + 75, rootY);
+        ctx.bezierCurveTo(
+          rootX + (depX - rootX) * 0.5, rootY,
+          rootX + (depX - rootX) * 0.5, ny,
+          depX - 75, ny
+        );
+        ctx.strokeStyle = "#CBD5E1";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      });
+
+      // Draw Root Node (Left) - package name only
+      const rootVis = getNodeVisualState(rootNode, true);
+      const rootBox = drawNode(ctx, rootX, rootY, rootNode.packageName || rootNode.label || rootName, rootVis.colorHex, true);
+      graphHitBoxes.push({ ...rootBox, node: rootNode, visual: rootVis });
+
+      // Draw Dependency Nodes (Right) - package name only
+      if (depCount === 0) {
+        ctx.fillStyle = "#475569";
+        ctx.font = "14px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("No direct downstream dependencies found on PyPI", depX, height / 2);
+      } else {
+        shownDeps.forEach((node, idx) => {
+          const ny = startY + idx * stepY;
+          const vis = getNodeVisualState(node, false);
+          const pkgOnly = node.packageName || node.label || node.id;
+          const box = drawNode(ctx, depX, ny, pkgOnly, vis.colorHex, false);
+          graphHitBoxes.push({ ...box, node, visual: vis });
+        });
+      }
+
+      if (!canvas.dataset.hoverBound) {
+        canvas.dataset.hoverBound = "1";
+        canvas.addEventListener("mousemove", (ev) => {
+          const r = canvas.getBoundingClientRect();
+          const mx = ev.clientX - r.left;
+          const my = ev.clientY - r.top;
+          const hit = graphHitBoxes.find(b => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
+          if (!hit) {
+            canvas.style.cursor = "default";
+            if (tooltip) tooltip.style.display = "none";
+            return;
+          }
+          canvas.style.cursor = "pointer";
+          if (tooltip) {
+            const pkg = hit.node.packageName || hit.node.label || hit.node.id;
+            const rule = hit.node.versionSpec || (hit.node.version && hit.node.version !== "unknown" ? `==${hit.node.version}` : "Any version");
+            tooltip.innerHTML = `
+              <div class="gt-name">${escapeHtml(pkg)}</div>
+              <div class="gt-rule">Version rule: ${escapeHtml(rule)}</div>
+              <div class="gt-status" style="color: ${hit.visual.colorHex};">${escapeHtml(hit.visual.statusText)}</div>
+            `;
+            tooltip.style.left = `${Math.min(mx + 14, r.width - 210)}px`;
+            tooltip.style.top = `${Math.max(8, my - 14)}px`;
+            tooltip.style.display = "block";
+          }
+        });
+        canvas.addEventListener("mouseleave", () => {
+          canvas.style.cursor = "default";
+          if (tooltip) tooltip.style.display = "none";
+        });
+      }
+    }
+
+    function drawNode(ctx, x, y, label, colorHex, isRoot) {
+      const w = 150;
+      const h = 38;
+      const r = 6;
+      const left = x - w / 2;
+      const top = y - h / 2;
+
+      // Card Background (Cloud Light)
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.roundRect(left, top, w, h, r);
+      ctx.fill();
+
+      // Border with Risk / Not-scanned Accent
+      ctx.strokeStyle = colorHex;
+      ctx.lineWidth = isRoot ? 2.2 : 1.5;
+      ctx.stroke();
+
+      // Status Dot
+      ctx.fillStyle = colorHex;
+      ctx.beginPath();
+      ctx.arc(left + 16, y, 4.5, 0, 2 * Math.PI);
+      ctx.fill();
+
+      // Package Name Only
+      ctx.fillStyle = "#1E293B";
+      ctx.font = isRoot ? "600 12px 'JetBrains Mono', monospace" : "500 12px 'JetBrains Mono', monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+
+      const maxChars = 14;
+      const disp = label.length > maxChars ? label.substring(0, maxChars - 1) + "…" : label;
+      ctx.fillText(disp, left + 28, y);
+
+      return { x: left, y: top, w, h };
+    }
+
+    /* --------------------------------------------------------------------------
+       10. History Screen Logic
+       -------------------------------------------------------------------------- */
+    function switchHistoryTab(tabName) {
+      state.activeHistoryTab = tabName;
+      const tabScans = document.getElementById("tab-hist-scans");
+      const tabInstalls = document.getElementById("tab-hist-installs");
+      if (tabScans) tabScans.classList.toggle("active", tabName === "scans");
+      if (tabInstalls) tabInstalls.classList.toggle("active", tabName === "installs");
+
+      const panelScans = document.getElementById("panel-hist-scans");
+      const panelInstalls = document.getElementById("panel-hist-installs");
+      if (panelScans) panelScans.style.display = tabName === "scans" ? "block" : "none";
+      if (panelInstalls) panelInstalls.style.display = tabName === "installs" ? "block" : "none";
+
+      if (tabName === "installs") {
+        loadInstallsHistory();
+      } else {
+        loadHistoryView();
+      }
+    }
+
+    async function loadHistoryView() {
+      try {
+        const data = await ApiClient.getHistory(50, null, state.historyFilter);
+        state.historyItems = data.items || [];
+        renderHistoryList();
+      } catch (err) {
+        showError("Failed to fetch scan history.");
+      }
+    }
+
+    function filterHistory(riskLevel) {
+      state.historyFilter = riskLevel;
+      document.getElementById("chip-all").classList.toggle("active", riskLevel === null);
+      document.getElementById("chip-safe").classList.toggle("active", riskLevel === "safe");
+      document.getElementById("chip-suspicious").classList.toggle("active", riskLevel === "suspicious");
+      document.getElementById("chip-high_risk").classList.toggle("active", riskLevel === "high_risk");
+      loadHistoryView();
+    }
+
+    function renderHistoryList() {
+      const container = document.getElementById("history-items-list");
+      container.innerHTML = "";
+
+      if (state.historyItems.length === 0) {
+        container.innerHTML = `<div class="empty-line">No scan records matching current filter.</div>`;
+        return;
+      }
+
+      state.historyItems.forEach(item => {
+        container.appendChild(createScanRow(item));
+      });
+    }
+
+    /* Laptop Install Audits */
+    async function loadInstallsHistory() {
+      const container = document.getElementById("installs-items-list");
+      if (!container) return;
+      container.innerHTML = `<div class="empty-line">Loading laptop install audits...</div>`;
+      try {
+        const data = await ApiClient.getInstalls(50);
+        state.installsItems = data.items || [];
+        renderInstallsList();
+      } catch (err) {
+        container.innerHTML = `<div class="empty-line" style="color: var(--high);">Failed to fetch laptop install audits: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderInstallsList() {
+      const container = document.getElementById("installs-items-list");
+      if (!container) return;
+      container.innerHTML = "";
+
+      if (state.installsItems.length === 0) {
+        container.innerHTML = `<div class="empty-line">No laptop install decisions recorded yet. Pair a machine using <code>packguard login</code> and run <code>pip install &lt;pkg&gt;</code>.</div>`;
+        return;
+      }
+
+      state.installsItems.forEach(item => {
+        container.appendChild(createInstallRow(item));
+      });
+    }
+
+    function createInstallRow(item) {
+      const row = document.createElement("div");
+      row.className = "scan-row";
+      row.style.cursor = "pointer";
+
+      const isAllowed = item.allowed;
+      const statusPillClass = isAllowed ? "safe" : "high";
+      const statusLabel = isAllowed ? "ALLOWED" : "BLOCKED";
+      const dotClass = isAllowed ? "safe" : "high";
+
+      const pkgs = (item.requested_packages && item.requested_packages.length > 0)
+        ? item.requested_packages.join(", ")
+        : "package-install";
+
+      const timeStr = item.timestamp
+        ? formatTime(new Date(item.timestamp * 1000).toISOString())
+        : "recently";
+
+      const score = Math.round(item.overall_score || 0);
+      const threshold = Math.round(item.threshold || 20);
+
+      row.innerHTML = `
+        <div class="scan-row-left" onclick="openInstallDetail('${escapeHtml(item.id)}')">
+          <span class="risk-dot ${dotClass}"></span>
+          <div>
+            <div class="scan-row-name" title="${escapeHtml(pkgs)}">${escapeHtml(pkgs)}</div>
+            <div style="font-size: 11px; color: var(--muted); margin-top: 2px;">
+              <span>💻 ${escapeHtml(item.hostname || "laptop")}</span> · 
+              <span>${escapeHtml(timeStr)}</span> · 
+              <span class="mono">Score: ${score}/100</span> · 
+              <span>Gate: ${threshold}</span>
+            </div>
+          </div>
+        </div>
+        <div class="scan-row-right">
+          <span class="risk-pill ${statusPillClass}">${statusLabel}</span>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="openInstallDetail('${escapeHtml(item.id)}')">Inspect</button>
+        </div>
+      `;
+      return row;
+    }
+
+    async function openInstallDetail(installId) {
+      const modal = document.getElementById("install-modal");
+      const title = document.getElementById("modal-install-title");
+      const sub = document.getElementById("modal-install-sub");
+      const body = document.getElementById("modal-install-body");
+
+      modal.classList.remove("hidden");
+      title.textContent = "Install Decision Audit";
+      sub.textContent = `Audit ID: ${installId}`;
+      body.innerHTML = `<div class="empty-line">Fetching resolved dependency tree...</div>`;
+
+      try {
+        const detail = await ApiClient.getInstallDetail(installId);
+        renderInstallModal(detail);
+      } catch (err) {
+        body.innerHTML = `<div class="empty-line" style="color: var(--high);">Failed to load audit detail: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderInstallModal(detail) {
+      const body = document.getElementById("modal-install-body");
+      const sub = document.getElementById("modal-install-sub");
+
+      const isAllowed = detail.allowed;
+      const statusPillClass = isAllowed ? "safe" : "high";
+      const statusLabel = isAllowed ? "ALLOWED" : "BLOCKED";
+      const timeStr = detail.timestamp
+        ? new Date(detail.timestamp * 1000).toLocaleString()
+        : "Unknown time";
+
+      sub.textContent = `${detail.hostname} · ${timeStr} · Gate Threshold: ${detail.threshold}`;
+
+      let html = `
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; background: var(--elev); border-radius: 8px; border: 1px solid var(--border); margin-bottom: 20px;">
+          <div>
+            <div style="font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Requested Package(s)</div>
+            <div style="font-family: var(--font-mono); font-size: 16px; font-weight: 700; color: var(--text); margin-top: 4px;">
+              ${escapeHtml((detail.requested_packages || []).join(", "))}
+            </div>
+          </div>
+          <span class="risk-pill ${statusPillClass}" style="font-size: 12px; padding: 6px 14px;">${statusLabel}</span>
+        </div>
+
+        <h3 style="font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px;">
+          Resolved Packages (${(detail.items || []).length})
+        </h3>
+      `;
+
+      if (!detail.items || detail.items.length === 0) {
+        html += `<div class="empty-line">No individual package items recorded.</div>`;
+      } else {
+        detail.items.forEach(it => {
+          const itemVerdict = it.verdict || "ALLOW";
+          const itAllowed = itemVerdict === "ALLOW";
+          const cardClass = itAllowed ? "install-dep-card" : "install-dep-card blocked";
+          const pillClass = itAllowed ? "safe" : "high";
+          const rk = getRisk(it.score);
+
+          html += `
+            <div class="${cardClass}">
+              <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <span class="risk-dot ${rk.badgeClass}"></span>
+                  <span style="font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--text);">${escapeHtml(it.package)}</span>
+                  <span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted);">v${escapeHtml(it.version)}</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span class="risk-pill ${pillClass}">${escapeHtml(itemVerdict)}</span>
+                  <span style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: ${rk.color};">${Math.round(it.score)}/100</span>
+                </div>
+              </div>
+              <div style="font-size: 11px; font-family: var(--font-mono); color: var(--muted); margin-bottom: 6px;">
+                SHA256: ${escapeHtml(it.sha256 ? it.sha256.substring(0, 24) + '...' : 'none')}
+              </div>
+          `;
+
+          if (it.cves && it.cves.length > 0) {
+            html += `
+              <div style="margin-top: 6px; font-size: 12px; color: var(--high);">
+                <strong>Vulnerabilities:</strong> ${escapeHtml(it.cves.join(", "))}
+              </div>
+            `;
+          }
+
+          if (it.reasons && it.reasons.length > 0) {
+            html += `<ul style="margin-top: 8px; padding-left: 18px; font-size: 12px; color: var(--text);">`;
+            it.reasons.forEach(r => {
+              html += `<li style="margin-bottom: 3px;">${escapeHtml(r)}</li>`;
+            });
+            html += `</ul>`;
+          } else {
+            html += `<div style="font-size: 12px; color: var(--muted); margin-top: 4px;">No security penalties flagged.</div>`;
+          }
+
+          html += `</div>`;
+        });
+      }
+
+      body.innerHTML = html;
+    }
+
+    function closeInstallModal() {
+      const modal = document.getElementById("install-modal");
+      if (modal) modal.classList.add("hidden");
+    }
+
+    /* --------------------------------------------------------------------------
+       11. Preferences Screen Logic
+       -------------------------------------------------------------------------- */
+    function loadPreferencesView() {
+      try {
+        const raw = localStorage.getItem("packguard_prefs");
+        if (raw) state.preferences = { ...state.preferences, ...JSON.parse(raw) };
+      } catch (_) {}
+
+      document.getElementById("pref-risk-alerts").checked = state.preferences.riskAlerts;
+      document.getElementById("pref-weekly-rescan").checked = state.preferences.weeklyRescan;
+      document.getElementById("pref-depth-cap").checked = state.preferences.depthCap;
+    }
+
+    function savePreferences() {
+      state.preferences = {
+        riskAlerts: document.getElementById("pref-risk-alerts").checked,
+        weeklyRescan: document.getElementById("pref-weekly-rescan").checked,
+        depthCap: document.getElementById("pref-depth-cap").checked
+      };
+      try {
+        localStorage.setItem("packguard_prefs", JSON.stringify(state.preferences));
+      } catch (_) {}
+    }
+
+    /* --------------------------------------------------------------------------
+       12. App Initialization
+       -------------------------------------------------------------------------- */
+    window.addEventListener("DOMContentLoaded", async () => {
+      loadPreferencesView();
+      await checkBackendHealth();
+      setInterval(checkBackendHealth, 30000);
+      handleRoute();
+    });
+  </script>
+</body>
+</html>

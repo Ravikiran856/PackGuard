@@ -24,6 +24,9 @@ astroid==3.2.2                 # enhanced AST utilities
 # --- Graph analysis ---
 networkx>=3.0
 
+# --- Visualization ---
+matplotlib>=3.8.0
+
 # --- Fuzzy matching (typosquat detection) ---
 python-Levenshtein==0.25.1
 rapidfuzz==3.9.4

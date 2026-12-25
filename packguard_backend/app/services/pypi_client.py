@@ -16,6 +16,7 @@ from typing import List, Optional
 import httpx
 
 from app.core.config import Settings
+from app.services.archive_safety import UnsafeArchiveError, safe_extract_archive
 
 logger = logging.getLogger(__name__)
 
@@ -163,13 +164,11 @@ class PyPIClient:
             extract_dir = os.path.join(temp_root, "src")
             os.makedirs(extract_dir, exist_ok=True)
 
-            if archive_path.endswith(".tar.gz"):
-                with tarfile.open(archive_path, "r:gz") as tar:
-                    # data filter avoids path traversal when extracting untrusted PyPI sdists
-                    tar.extractall(extract_dir, filter="data")
-            elif archive_path.endswith((".whl", ".zip")):
-                with zipfile.ZipFile(archive_path, "r") as zf:
-                    zf.extractall(extract_dir)
+            if archive_path.endswith((".tar.gz", ".whl", ".zip")):
+                try:
+                    safe_extract_archive(archive_path, extract_dir)
+                except UnsafeArchiveError as exc:
+                    raise PyPIError(f"Unsafe package archive rejected: {exc}") from exc
             else:
                 raise PyPIError(f"Unsupported archive format: {download_url}")
 

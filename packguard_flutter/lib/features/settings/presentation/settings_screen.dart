@@ -248,6 +248,80 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
             const SizedBox(height: 28),
 
+            // Section Header: Install Gate Devices
+            const Text(
+              'INSTALL GATE',
+              style: TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.1,
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.laptop_chromebook, color: AppColors.accent, size: 20),
+                ),
+                title: const Text(
+                  'Linked Laptops',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                ),
+                subtitle: const Text(
+                  'Manage devices paired via packguard login',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.textMuted),
+                onTap: () => context.push('/devices'),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.tune, color: AppColors.accent, size: 20),
+                ),
+                title: const Text(
+                  'Security Policy',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                ),
+                subtitle: const Text(
+                  'Threshold, approval mode, allowlist & denylist',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.textMuted),
+                onTap: () => context.push('/policy'),
+              ),
+            ),
+
+            const SizedBox(height: 28),
+
             // Section Header: About PackGuard
             const Text(
               'ABOUT PACKGUARD',

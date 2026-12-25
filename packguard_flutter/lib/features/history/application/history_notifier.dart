@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_result.dart';
+import '../../../core/session/session_provider.dart';
 import '../../scan/data/models/scan_models.dart';
 import '../../scan/data/scan_repository.dart';
 
@@ -45,9 +46,12 @@ class HistoryNotifier extends Notifier<HistoryState> {
 
   @override
   HistoryState build() {
-    // Initial fetch on build
-    Future.microtask(() => loadHistory(refresh: true));
-    return const HistoryState(isLoading: true);
+    final authed = ref.watch(sessionProvider.select((s) => s.isAuthenticated));
+    if (authed) {
+      Future.microtask(() => loadHistory(refresh: true));
+      return const HistoryState(isLoading: true);
+    }
+    return const HistoryState();
   }
 
   Future<void> setFilter(String filter) async {

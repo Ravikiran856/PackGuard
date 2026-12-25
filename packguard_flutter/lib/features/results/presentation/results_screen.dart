@@ -12,6 +12,7 @@ import '../../../core/widgets/pg_button.dart';
 import '../../../core/widgets/risk_badge.dart';
 import '../../../shared_models/risk_level.dart';
 import '../../scan/application/scan_providers.dart';
+import '../../scan/data/models/scan_models.dart';
 import '../../scan/data/scan_repository.dart';
 import 'widgets/expandable_reason_card.dart';
 import 'widgets/risk_gauge.dart';

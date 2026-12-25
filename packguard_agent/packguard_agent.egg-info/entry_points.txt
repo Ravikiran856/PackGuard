@@ -1,0 +1,4 @@
+[console_scripts]
+packguard = packguard_agent.cli:main
+packguard-pip = packguard_agent.pip_shim:main
+pip-shim = packguard_agent.pip_shim:main

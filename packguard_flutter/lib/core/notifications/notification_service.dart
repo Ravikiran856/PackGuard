@@ -4,6 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/approvals/application/approvals_providers.dart';
+import '../../features/approvals/data/approvals_repository.dart';
+import '../../features/approvals/presentation/widgets/approval_sheet.dart';
 import '../../features/scan/application/scan_providers.dart';
 import '../../features/scan/data/models/scan_models.dart';
 import '../theme/app_colors.dart';
@@ -40,6 +43,17 @@ class NotificationService {
         debugPrint('FCM Notifications authorized');
       }
 
+      // Register current FCM token with backend for approval push notifications
+      final token = await fcm.getToken();
+      if (token != null && token.isNotEmpty) {
+        await _ref.read(approvalsRepositoryProvider).registerFcmToken(token);
+      }
+      fcm.onTokenRefresh.listen((newToken) {
+        if (newToken.isNotEmpty) {
+          _ref.read(approvalsRepositoryProvider).registerFcmToken(newToken);
+        }
+      });
+
       // Foreground message listener
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
         _handleForegroundMessage(context, message);
@@ -65,6 +79,62 @@ class NotificationService {
     HapticFeedback.heavyImpact();
 
     final data = message.data;
+    if (data['type'] == 'approval_request') {
+      _ref.invalidate(pendingApprovalsProvider);
+      final approvalId = data['approval_id'] as String? ?? '';
+      final pkgName = data['package_name'] ?? 'package';
+      final version = data['version'] ?? '';
+      final score = data['score'] ?? '';
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.surface,
+          duration: const Duration(seconds: 8),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: AppColors.suspicious, width: 1.5),
+          ),
+          content: Row(
+            children: [
+              const Icon(Icons.fingerprint, color: AppColors.suspicious, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Approval Needed: $pkgName==$version',
+                      style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      'Risk score $score/100 — tap Review to authorize.',
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          action: SnackBarAction(
+            label: 'Review',
+            textColor: AppColors.accent,
+            onPressed: () {
+              if (approvalId.isNotEmpty) {
+                showApprovalSheet(context, approvalId: approvalId);
+              }
+            },
+          ),
+        ),
+      );
+      return;
+    }
+
     final pkgName = data['packageName'] ?? message.notification?.title ?? 'Watched Package';
     final newRisk = data['riskLevel'] ?? 'high_risk';
 
@@ -113,6 +183,15 @@ class NotificationService {
   }
 
   void _handleNotificationDeepLink(BuildContext context, Map<String, dynamic> data) {
+    if (data['type'] == 'approval_request') {
+      final approvalId = data['approval_id'] as String? ?? '';
+      if (approvalId.isNotEmpty) {
+        _ref.invalidate(pendingApprovalsProvider);
+        showApprovalSheet(context, approvalId: approvalId);
+      }
+      return;
+    }
+
     final pkgName = data['packageName'] as String? ?? 'requests';
     final riskLevel = data['riskLevel'] as String? ?? 'high_risk';
     final riskScore = double.tryParse(data['riskScore']?.toString() ?? '85.0') ?? 85.0;

@@ -1,0 +1,84 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: caller is authenticated via Firebase Auth
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Agents NEVER access Firestore directly (no agent tokens/claims grant access).
+    // All agent operations go through the FastAPI backend using Admin SDK.
+
+    // User-owned documents: users can read ONLY their own data.
+    // Server-managed subcollections (agents, sessions, audit_log, installs, scans, policy)
+    // are read-only for clients so agents/clients cannot tamper with audit logs or policies directly.
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+
+      match /agents/{agentId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      match /sessions/{sessionId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      match /audit_log/{entryId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      match /installs/{installId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      match /scans/{scanId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      match /policy/{docId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      // Mobile FCM device registration tokens (only user's own tokens)
+      match /fcm_tokens/{tokenId} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    // Shared scan cache: backend-only (Admin SDK bypasses rules). Never client-writable.
+    match /scan_cache/{sha256} {
+      allow read: if false;
+      allow write: if false;
+    }
+
+    // Device linking requests: backend-only. Never client-readable or writable.
+    match /link_requests/{code} {
+      allow read: if false;
+      allow write: if false;
+    }
+
+    // Mobile approval requests: owner can read their own pending approvals;
+    // writes MUST go through the backend /v1/approvals/{id}/respond endpoint.
+    match /approvals/{approvalId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

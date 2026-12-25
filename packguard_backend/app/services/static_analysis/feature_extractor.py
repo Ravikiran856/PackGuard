@@ -91,11 +91,54 @@ def is_install_script_path(file_path: str) -> bool:
     return base in INSTALL_SCRIPTS
 
 
-def is_install_script_finding(finding: Dict[str, Any]) -> bool:
-    """Check if a finding was detected in an install script or hook."""
-    file_path = finding.get("file_path", "")
-    if is_install_script_path(file_path):
+_NON_RUNTIME_SEGMENTS = {
+    "test",
+    "tests",
+    "testing",
+    "doc",
+    "docs",
+    "docs_src",
+    "example",
+    "examples",
+    "benchmark",
+    "benchmarks",
+}
+
+
+def is_non_runtime_path(file_path: str) -> bool:
+    """Return True if rel_path sits under tests/docs/examples/benchmarks or noxfile.py."""
+    norm = file_path.replace("\\", "/").lower().strip("/")
+    parts = norm.split("/")
+    if parts and parts[-1] == "noxfile.py":
         return True
+    return any(seg in _NON_RUNTIME_SEGMENTS for seg in parts[:-1])
+
+
+def is_install_script_finding(finding: Dict[str, Any]) -> bool:
+    """Check if a finding should trigger the 1.5x install-script multiplier."""
+    if finding.get("downweighted"):
+        return False
+    if finding.get("install_time_import"):
+        return True
+    file_path = finding.get("file_path", "").replace("\\", "/").lower()
+    base = os.path.basename(file_path)
+    if base == "setup.py":
+        return True
+    if base == "__init__.py" and not is_non_runtime_path(file_path):
+        # Only active execution/persistence/obfuscation/credential/network-exec in __init__.py
+        ind = str(finding.get("indicator_id") or "")
+        if ind in (
+            "PERSIST_INSTALL_HOOK",
+            "PERSIST_CUSTOM_CMDCLASS",
+            "EXEC_DYNAMIC_CODE",
+            "EXEC_OS_COMMAND",
+            "EXEC_REVERSE_SHELL",
+            "EVASION_OBFUSCATED_PAYLOAD",
+            "EVASION_STRING_CONCAT",
+            "DISCOVERY_CREDENTIALS",
+            "C2_RAW_SOCKET",
+        ):
+            return True
     if finding.get("category") == CATEGORY_PERSISTENCE:
         return True
     indicator = finding.get("indicator_id", "")
@@ -135,6 +178,76 @@ DYNAMIC_IMPORT_FUNCS = {"import_module", "__import__"}
 URL_REGEX = re.compile(r"https?://[^\s'\"<>]+")
 
 TRUSTED_MODULES_FOR_OBFUSCATION = {"base64", "binascii", "codecs", "marshal", "zlib"}
+
+REVERSE_SHELL_REGEX = re.compile(
+    r"(/bin/(ba)?sh\s+-i|pty\.spawn|os\.dup2|/dev/tcp/|nc\s+-e|ncat\s+-e)",
+    re.IGNORECASE,
+)
+
+_HIGH_CONFIDENCE_INDICATORS = {
+    "EVASION_OBFUSCATED_PAYLOAD",
+    "EXEC_REVERSE_SHELL",
+    "EVASION_STRING_CONCAT",
+    "DISCOVERY_CREDENTIALS",
+}
+
+
+def _root_attr_name(node: ast.AST) -> str:
+    """Return dotted root/chain name for an AST attribute/name expression."""
+    parts: List[str] = []
+    cur: Optional[ast.AST] = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+    return ".".join(reversed(parts))
+
+
+def _collect_install_time_paths(package_dir: str) -> Set[str]:
+    """
+    Parse setup.py (and root __init__.py) to discover any modules imported or
+    executed at install time — including modules hidden inside tests/ or other dirs.
+    """
+    imported_mods: Set[str] = set()
+    explicit_paths: Set[str] = set()
+    entry_candidates = [
+        os.path.join(package_dir, "setup.py"),
+        os.path.join(package_dir, "__init__.py"),
+    ]
+    for entry in entry_candidates:
+        if not os.path.isfile(entry):
+            continue
+        try:
+            with open(entry, "r", encoding="utf-8", errors="ignore") as fh:
+                src = fh.read()
+            tree = ast.parse(src, filename=entry)
+        except (SyntaxError, ValueError):
+            continue
+
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imported_mods.add(alias.name)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported_mods.add(node.module)
+                for alias in node.names:
+                    if alias.name != "*":
+                        imported_mods.add(f"{node.module}.{alias.name}")
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                val = node.value.replace("\\", "/").lstrip("./")
+                if val.endswith(".py"):
+                    explicit_paths.add(val)
+
+    resolved: Set[str] = set(explicit_paths)
+    for mod in imported_mods:
+        rel_base = mod.replace(".", "/")
+        for prefix in ("", "src/"):
+            for suffix in (".py", "/__init__.py"):
+                cand = f"{prefix}{rel_base}{suffix}"
+                if os.path.isfile(os.path.join(package_dir, cand)):
+                    resolved.add(cand)
+    return resolved
 
 
 def _string_concat_depth(node: ast.BinOp) -> int:
@@ -204,10 +317,25 @@ class _StructuredASTVisitor(ast.NodeVisitor):
     them into the 7-category taxonomy.
     """
 
-    def __init__(self, rel_path: str, source_lines: List[str]) -> None:
+    def __init__(
+        self,
+        rel_path: str,
+        source_lines: List[str],
+        *,
+        is_install_time_import: bool = False,
+        is_non_runtime: bool = False,
+    ) -> None:
         self.rel_path = rel_path
         self.source_lines = source_lines
-        self.is_install_script = is_install_script_path(rel_path)
+        self.is_install_time_import = is_install_time_import
+        self.is_non_runtime = is_non_runtime and not is_install_time_import
+        self.is_install_script = is_install_script_path(rel_path) or is_install_time_import
+        self.is_setup_py = os.path.basename(rel_path.replace("\\", "/").lower()) == "setup.py" or is_install_time_import
+
+        # Per-file alias and session tracking for receiver checks
+        self.import_aliases: Dict[str, str] = {}
+        self.http_client_vars: Set[str] = set()
+        self.socket_vars: Set[str] = set()
 
         # Evidence aggregates for feature extraction
         self.imported_modules: Set[str] = set()
@@ -216,6 +344,8 @@ class _StructuredASTVisitor(ast.NodeVisitor):
         self.string_literals: List[Tuple[int, str]] = []
         self.has_base64_import: bool = False
         self.has_exec_or_eval_call: bool = False
+        self.has_network_finding: bool = False
+        self.has_exec_finding: bool = False
         self.max_consecutive_string_concats: int = 0
         self.findings: List[Dict[str, Any]] = []
 
@@ -233,8 +363,11 @@ class _StructuredASTVisitor(ast.NodeVisitor):
         line_number: int,
         title: Optional[str] = None,
         severity: str = "medium",
+        high_confidence: bool = False,
     ) -> None:
         snippet = self._get_snippet(line_number)
+        is_hc = high_confidence or (indicator_id in _HIGH_CONFIDENCE_INDICATORS)
+        downweighted = bool(self.is_non_runtime and not is_hc)
         finding = {
             "indicator_id": indicator_id,
             "category": category,
@@ -243,6 +376,9 @@ class _StructuredASTVisitor(ast.NodeVisitor):
             "file_path": self.rel_path,
             "title": title or indicator_id.replace("_", " ").title(),
             "severity": severity,
+            "high_confidence": is_hc,
+            "downweighted": downweighted,
+            "install_time_import": self.is_install_time_import,
         }
         self.findings.append(finding)
 
@@ -250,22 +386,25 @@ class _StructuredASTVisitor(ast.NodeVisitor):
         lineno = getattr(node, "lineno", 1)
         for alias in node.names:
             top_level = alias.name.split(".")[0]
+            local_name = alias.asname or alias.name.split(".")[0]
+            self.import_aliases[local_name] = alias.name
             self.imported_modules.add(top_level)
             if top_level in TRUSTED_MODULES_FOR_OBFUSCATION:
                 self.has_base64_import = True
             if top_level in EXEC_MODULES:
-                category = CATEGORY_PERSISTENCE if self.is_install_script else CATEGORY_EXECUTION
-                indicator = "PERSIST_INSTALL_HOOK" if self.is_install_script else "EXEC_SUBPROCESS"
+                category = CATEGORY_PERSISTENCE if self.is_setup_py else CATEGORY_EXECUTION
+                indicator = "PERSIST_INSTALL_HOOK" if self.is_setup_py else "EXEC_SUBPROCESS"
                 self._record_finding(
                     indicator,
                     category,
                     lineno,
                     title=f"Execution Module Import ({top_level})",
-                    severity="high" if self.is_install_script else "medium",
+                    severity="high" if self.is_setup_py else "medium",
                 )
             elif top_level in NETWORK_MODULES:
                 category = CATEGORY_COMMAND_AND_CONTROL if top_level == "socket" else CATEGORY_EXFILTRATION
                 indicator = "C2_RAW_SOCKET" if top_level == "socket" else "EXFIL_NETWORK_CALL"
+                self.has_network_finding = True
                 self._record_finding(
                     indicator,
                     category,
@@ -280,27 +419,53 @@ class _StructuredASTVisitor(ast.NodeVisitor):
         if node.module:
             top_level = node.module.split(".")[0]
             self.imported_modules.add(top_level)
+            for alias in node.names:
+                local_name = alias.asname or alias.name
+                self.import_aliases[local_name] = f"{node.module}.{alias.name}"
             if top_level in TRUSTED_MODULES_FOR_OBFUSCATION:
                 self.has_base64_import = True
 
             # Detect setuptools install hook imports in setup.py (persistence)
-            if self.is_install_script and "setuptools.command" in node.module:
+            if self.is_setup_py and "setuptools.command" in node.module:
                 self._record_finding(
                     "PERSIST_CUSTOM_CMDCLASS",
                     CATEGORY_PERSISTENCE,
                     lineno,
                     title="Setup.py Install Command Hook",
                     severity="high",
+                    high_confidence=True,
                 )
             elif top_level in EXEC_MODULES:
-                category = CATEGORY_PERSISTENCE if self.is_install_script else CATEGORY_EXECUTION
+                category = CATEGORY_PERSISTENCE if self.is_setup_py else CATEGORY_EXECUTION
                 self._record_finding(
                     "EXEC_SUBPROCESS",
                     category,
                     lineno,
                     title=f"Subprocess Execution Import ({node.module})",
-                    severity="high" if self.is_install_script else "medium",
+                    severity="high" if self.is_setup_py else "medium",
                 )
+            elif top_level in NETWORK_MODULES:
+                self.has_network_finding = True
+        self.generic_visit(node)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Attribute):
+            root = _root_attr_name(node.value.func.value)
+            resolved = self.import_aliases.get(root.split(".")[0], root)
+            attr = node.value.func.attr
+            if attr in ("Session", "Client", "AsyncClient", "ClientSession") or resolved.split(".")[0] in (
+                "requests",
+                "httpx",
+                "aiohttp",
+                "urllib3",
+            ):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        self.http_client_vars.add(t.id)
+            elif attr == "socket" and resolved.split(".")[0] == "socket":
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        self.socket_vars.add(t.id)
         self.generic_visit(node)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
@@ -333,7 +498,8 @@ class _StructuredASTVisitor(ast.NodeVisitor):
             self.called_names.add(func_name)
             if func_name in DANGEROUS_BUILTINS:
                 self.has_exec_or_eval_call = True
-                category = CATEGORY_PERSISTENCE if self.is_install_script else CATEGORY_EXECUTION
+                self.has_exec_finding = True
+                category = CATEGORY_PERSISTENCE if self.is_setup_py else CATEGORY_EXECUTION
                 self._record_finding(
                     "EXEC_DYNAMIC_CODE",
                     category,
@@ -361,29 +527,59 @@ class _StructuredASTVisitor(ast.NodeVisitor):
         # 2. Attribute calls: os.system(...), subprocess.Popen(...), etc.
         elif isinstance(func, ast.Attribute):
             attr_name = func.attr
-            self.called_attrs.add(attr_name)
+            recv_chain = _root_attr_name(func.value)
+            recv_root = recv_chain.split(".")[0] if recv_chain else ""
+            resolved_recv = self.import_aliases.get(recv_root, recv_root)
 
             if attr_name in DANGEROUS_BUILTINS:
-                self.has_exec_or_eval_call = True
-                category = CATEGORY_PERSISTENCE if self.is_install_script else CATEGORY_EXECUTION
-                self._record_finding(
-                    "EXEC_DYNAMIC_CODE",
-                    category,
-                    lineno,
-                    title=f"Dynamic Code Execution (builtins.{attr_name})",
-                    severity="high",
-                )
+                # Receiver check: only flag builtins.eval/exec/compile, NEVER re.compile(...)
+                if resolved_recv in ("builtins", "__builtins__"):
+                    self.called_attrs.add(attr_name)
+                    self.has_exec_or_eval_call = True
+                    self.has_exec_finding = True
+                    category = CATEGORY_PERSISTENCE if self.is_setup_py else CATEGORY_EXECUTION
+                    self._record_finding(
+                        "EXEC_DYNAMIC_CODE",
+                        category,
+                        lineno,
+                        title=f"Dynamic Code Execution (builtins.{attr_name})",
+                        severity="high",
+                    )
             elif attr_name in EXEC_FUNCS:
-                category = CATEGORY_PERSISTENCE if self.is_install_script else CATEGORY_EXECUTION
-                indicator = "PERSIST_INSTALL_HOOK" if self.is_install_script else "EXEC_OS_COMMAND"
-                self._record_finding(
-                    indicator,
-                    category,
-                    lineno,
-                    title=f"Command / Process Execution ({attr_name})",
-                    severity="high" if self.is_install_script else "medium",
+                self.called_attrs.add(attr_name)
+                self.has_exec_finding = True
+                category = CATEGORY_PERSISTENCE if self.is_setup_py else CATEGORY_EXECUTION
+                indicator = "PERSIST_INSTALL_HOOK" if self.is_setup_py else "EXEC_OS_COMMAND"
+                is_revshell = any(
+                    isinstance(a, ast.Constant) and isinstance(a.value, str) and REVERSE_SHELL_REGEX.search(a.value)
+                    for a in node.args
+                ) or any(
+                    isinstance(a, ast.List)
+                    and any(
+                        isinstance(el, ast.Constant) and isinstance(el.value, str) and REVERSE_SHELL_REGEX.search(el.value)
+                        for el in a.elts
+                    )
+                    for a in node.args
                 )
-            elif attr_name in FS_FUNCS:
+                if is_revshell or attr_name == "spawn":
+                    self._record_finding(
+                        "EXEC_REVERSE_SHELL",
+                        category,
+                        lineno,
+                        title=f"Reverse Shell / Interactive Shell ({attr_name})",
+                        severity="high",
+                        high_confidence=True,
+                    )
+                else:
+                    self._record_finding(
+                        indicator,
+                        category,
+                        lineno,
+                        title=f"Command / Process Execution ({attr_name})",
+                        severity="high" if self.is_setup_py else "medium",
+                    )
+            elif attr_name in FS_FUNCS and (resolved_recv in FS_MODULES or attr_name in ("remove", "unlink", "rmtree", "chmod", "chown")):
+                self.called_attrs.add(attr_name)
                 self._record_finding(
                     "DISCOVERY_FILE_SYSTEM",
                     CATEGORY_DISCOVERY,
@@ -392,19 +588,40 @@ class _StructuredASTVisitor(ast.NodeVisitor):
                     severity="medium" if attr_name in ("rmtree", "unlink", "remove", "chmod") else "low",
                 )
             elif attr_name in NETWORK_ATTRS:
-                category = CATEGORY_EXFILTRATION
-                indicator = "EXFIL_NETWORK_CALL"
-                if attr_name in ("connect", "create_connection"):
-                    category = CATEGORY_COMMAND_AND_CONTROL
-                    indicator = "C2_RAW_SOCKET"
-                self._record_finding(
-                    indicator,
-                    category,
-                    lineno,
-                    title=f"Network Call ({attr_name})",
-                    severity="medium",
+                # Receiver check: prevent dict.get() / os.environ.get() / sqlite3.connect() false positives
+                first_arg_is_url = bool(
+                    node.args
+                    and isinstance(node.args[0], ast.Constant)
+                    and isinstance(node.args[0].value, str)
+                    and node.args[0].value.startswith(("http://", "https://"))
                 )
-            elif attr_name in CREDENTIAL_CALL_ATTRS:
+                is_http_recv = (
+                    resolved_recv.split(".")[0] in ("requests", "httpx", "aiohttp", "urllib", "urllib3", "http", "httplib")
+                    or recv_root in self.http_client_vars
+                    or (attr_name in ("get", "post", "put") and first_arg_is_url and bool(self.imported_modules & NETWORK_MODULES))
+                    or (attr_name == "urlopen" and ("urllib" in self.imported_modules or resolved_recv.startswith("urllib")))
+                )
+                is_socket_recv = (
+                    attr_name in ("connect", "create_connection")
+                    and (
+                        resolved_recv.split(".")[0] == "socket"
+                        or recv_root in self.socket_vars
+                    )
+                )
+                if is_http_recv or is_socket_recv:
+                    self.called_attrs.add(attr_name)
+                    self.has_network_finding = True
+                    category = CATEGORY_COMMAND_AND_CONTROL if is_socket_recv else CATEGORY_EXFILTRATION
+                    indicator = "C2_RAW_SOCKET" if is_socket_recv else "EXFIL_NETWORK_CALL"
+                    self._record_finding(
+                        indicator,
+                        category,
+                        lineno,
+                        title=f"Network Call ({attr_name})",
+                        severity="medium",
+                    )
+            elif attr_name in CREDENTIAL_CALL_ATTRS and (resolved_recv in ("os", "os.environ")):
+                self.called_attrs.add(attr_name)
                 self._record_finding(
                     "DISCOVERY_CREDENTIALS",
                     CATEGORY_DISCOVERY,
@@ -413,6 +630,7 @@ class _StructuredASTVisitor(ast.NodeVisitor):
                     severity="medium",
                 )
             elif attr_name in DYNAMIC_IMPORT_FUNCS:
+                self.called_attrs.add(attr_name)
                 self._record_finding(
                     "EVASION_DYNAMIC_IMPORT",
                     CATEGORY_DEFENSE_EVASION,
@@ -449,6 +667,16 @@ class _StructuredASTVisitor(ast.NodeVisitor):
                     lineno,
                     title="Hardcoded Sensitive Credential Path Pattern",
                     severity="high",
+                    high_confidence=True,
+                )
+            elif REVERSE_SHELL_REGEX.search(val):
+                self._record_finding(
+                    "EXEC_REVERSE_SHELL",
+                    CATEGORY_PERSISTENCE if self.is_setup_py else CATEGORY_EXECUTION,
+                    lineno,
+                    title="Reverse Shell Command Pattern",
+                    severity="high",
+                    high_confidence=True,
                 )
 
             # External URL finding
@@ -516,7 +744,11 @@ def extract_features(
     comments_all: List[Tuple[str, int, str]] = []  # (rel_path, lineno, text)
     has_base64_import = False
     has_exec_or_eval_call = False
+    has_high_conf_network = False
+    has_high_conf_exec = False
     max_consecutive_string_concats = 0
+
+    install_time_paths = _collect_install_time_paths(package_dir)
 
     for filepath in _iter_python_files(package_dir):
         rel_path = os.path.relpath(filepath, package_dir).replace("\\", "/")
@@ -530,41 +762,75 @@ def extract_features(
         except (SyntaxError, ValueError):
             continue
 
+        is_install_imp = rel_path in install_time_paths
+        is_non_rt = is_non_runtime_path(rel_path)
         source_lines = source.splitlines()
-        visitor = _StructuredASTVisitor(rel_path, source_lines)
+        visitor = _StructuredASTVisitor(
+            rel_path,
+            source_lines,
+            is_install_time_import=is_install_imp,
+            is_non_runtime=is_non_rt,
+        )
         visitor.visit(tree)
 
-        imported_modules |= visitor.imported_modules
-        called_names |= visitor.called_names
-        called_attrs |= visitor.called_attrs
-        for _ln, s in visitor.string_literals:
-            string_literals.append(s)
+        # High-confidence indicators (decode+exec, reverse shell, creds, network+exec) keep full weight everywhere
+        file_has_net_and_exec = visitor.has_network_finding and visitor.has_exec_finding
+        if file_has_net_and_exec:
+            has_high_conf_network = True
+            has_high_conf_exec = True
+            for vf in visitor.findings:
+                if vf["indicator_id"] in ("EXFIL_NETWORK_CALL", "C2_RAW_SOCKET", "EXEC_OS_COMMAND", "EXEC_SUBPROCESS", "EXEC_DYNAMIC_CODE"):
+                    vf["downweighted"] = False
+                    vf["high_confidence"] = True
+
+        # Only propagate low-confidence features from runtime or install-time files
+        if not visitor.is_non_runtime or file_has_net_and_exec:
+            imported_modules |= visitor.imported_modules
+            called_names |= visitor.called_names
+            called_attrs |= visitor.called_attrs
+            for _ln, s in visitor.string_literals:
+                string_literals.append(s)
+        else:
+            # In non-runtime paths, still preserve high-confidence findings' signals
+            for _ln, s in visitor.string_literals:
+                if CREDENTIAL_PATH_PATTERNS.search(s) or REVERSE_SHELL_REGEX.search(s):
+                    string_literals.append(s)
 
         has_base64_import = has_base64_import or visitor.has_base64_import
         has_exec_or_eval_call = has_exec_or_eval_call or visitor.has_exec_or_eval_call
-        max_consecutive_string_concats = max(
-            max_consecutive_string_concats, visitor.max_consecutive_string_concats
-        )
+        if visitor.is_non_runtime:
+            # Non-runtime max string concat only counts if obfuscation >= 5
+            if visitor.max_consecutive_string_concats >= 5:
+                max_consecutive_string_concats = max(
+                    max_consecutive_string_concats, visitor.max_consecutive_string_concats
+                )
+        else:
+            max_consecutive_string_concats = max(
+                max_consecutive_string_concats, visitor.max_consecutive_string_concats
+            )
         all_findings.extend(visitor.findings)
 
-        # Comments check
-        for c_lineno, c_text in _extract_comments_with_lines(source):
-            comments_all.append((rel_path, c_lineno, c_text))
-            for url in URL_REGEX.findall(c_text):
-                if not any(ign in url.lower() for ign in ("python.org", "w3.org", "schema.org", "pypi.org")):
-                    all_findings.append({
-                        "indicator_id": "C2_EXTERNAL_URL",
-                        "category": CATEGORY_COMMAND_AND_CONTROL,
-                        "line_number": c_lineno,
-                        "code_snippet": c_text.strip()[:120],
-                        "file_path": rel_path,
-                        "title": f"External Remote URL in Comment ({url[:45]}...)",
-                        "severity": "medium",
-                    })
+        # Comments URL check (skip non-runtime tests/docs/examples/benchmarks)
+        if not visitor.is_non_runtime:
+            for c_lineno, c_text in _extract_comments_with_lines(source):
+                comments_all.append((rel_path, c_lineno, c_text))
+                for url in URL_REGEX.findall(c_text):
+                    if not any(ign in url.lower() for ign in ("python.org", "w3.org", "schema.org", "pypi.org")):
+                        all_findings.append({
+                            "indicator_id": "C2_EXTERNAL_URL",
+                            "category": CATEGORY_COMMAND_AND_CONTROL,
+                            "line_number": c_lineno,
+                            "code_snippet": c_text.strip()[:120],
+                            "file_path": rel_path,
+                            "title": f"External Remote URL in Comment ({url[:45]}...)",
+                            "severity": "medium",
+                            "high_confidence": False,
+                            "downweighted": False,
+                            "install_time_import": is_install_imp,
+                        })
 
-    # Combined obfuscation finding: base64 + exec
+    # Combined obfuscation finding: base64 + exec (always high-confidence everywhere)
     if has_base64_import and has_exec_or_eval_call:
-        # Check if already added
         if not any(f["indicator_id"] == "EVASION_OBFUSCATED_PAYLOAD" for f in all_findings):
             all_findings.append({
                 "indicator_id": "EVASION_OBFUSCATED_PAYLOAD",
@@ -574,11 +840,16 @@ def extract_features(
                 "file_path": "package_root",
                 "title": "Payload Obfuscation (Decode & Execute Pattern)",
                 "severity": "high",
+                "high_confidence": True,
+                "downweighted": False,
+                "install_time_import": False,
             })
 
     # --- Derive binary and count feature values ---
     has_network_call = bool(
-        imported_modules & NETWORK_MODULES or called_attrs & NETWORK_ATTRS
+        has_high_conf_network
+        or imported_modules & NETWORK_MODULES
+        or called_attrs & NETWORK_ATTRS
     )
 
     has_file_system_access = bool(
@@ -587,13 +858,17 @@ def extract_features(
     )
 
     has_command_execution = bool(
-        (imported_modules & EXEC_MODULES and called_attrs & EXEC_FUNCS)
+        has_high_conf_exec
+        or any(f.get("indicator_id") == "EXEC_REVERSE_SHELL" for f in all_findings)
+        or (imported_modules & EXEC_MODULES and called_attrs & EXEC_FUNCS)
         or called_names & DANGEROUS_BUILTINS
+        or ("builtins" in imported_modules and called_attrs & DANGEROUS_BUILTINS)
     )
 
     joined_strings = " ".join(string_literals)
     has_credential_access = bool(
         CREDENTIAL_PATH_PATTERNS.search(joined_strings)
+        or any(f.get("indicator_id") == "DISCOVERY_CREDENTIALS" and not f.get("downweighted") for f in all_findings)
         or ("os" in imported_modules and called_attrs & CREDENTIAL_CALL_ATTRS)
     )
 

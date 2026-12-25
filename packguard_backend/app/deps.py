@@ -8,7 +8,12 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.core.config import Settings, get_settings
-from app.core.security import AuthenticatedUser, get_current_user
+from app.core.security import (
+    AuthenticatedAgent,
+    AuthenticatedUser,
+    get_current_agent,
+    get_current_user,
+)
 from app.services.dependency_graph_builder import DependencyGraphBuilder
 from app.services.firebase_service import FirebaseService
 from app.services.pypi_client import PyPIClient
@@ -62,3 +67,4 @@ def get_rescan_watcher(
 
 
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
+CurrentAgent = Annotated[AuthenticatedAgent, Depends(get_current_agent)]

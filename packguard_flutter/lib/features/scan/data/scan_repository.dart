@@ -94,23 +94,47 @@ class ScanRepository {
         ApiEndpoints.scanHistory,
         queryParameters: query,
       );
-      final items = (res.data['items'] as List<dynamic>? ?? [])
-          .map((e) => HistoryItem.fromJson(e as Map<String, dynamic>))
+      final raw = res.data;
+      if (raw == null) {
+        return const ApiSuccess(<HistoryItem>[]);
+      }
+
+      final Map<String, dynamic> decoded;
+      if (raw is Map<String, dynamic>) {
+        decoded = raw;
+      } else if (raw is Map) {
+        decoded = Map<String, dynamic>.from(raw);
+      } else if (raw is String && raw.trim().isNotEmpty) {
+        final parsed = jsonDecode(raw);
+        if (parsed is! Map) {
+          return const ApiFailure('Unexpected scan history response format.');
+        }
+        decoded = Map<String, dynamic>.from(parsed);
+      } else {
+        return const ApiFailure('Unexpected scan history response format.');
+      }
+
+      final rawItems = decoded['items'];
+      if (rawItems == null) {
+        return const ApiSuccess(<HistoryItem>[]);
+      }
+      if (rawItems is! List) {
+        return const ApiFailure('Invalid items list in scan history response.');
+      }
+
+      final items = rawItems
+          .whereType<Map>()
+          .map((e) => HistoryItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
-      // Cache latest results for offline viewing
-      await cacheHistory(items);
+      // Cache latest unfiltered results for offline viewing
+      if (riskLevel == null || riskLevel.isEmpty || riskLevel == 'all') {
+        await cacheHistory(items);
+      }
       return ApiSuccess(items);
     } on DioException catch (e) {
-      // Offline fallback: load cached items
-      final cached = await getCachedHistory();
-      if (cached.isNotEmpty) {
-        return ApiSuccess(cached);
-      }
-      return ApiFailure(e.message ?? 'History failed', statusCode: e.response?.statusCode);
-    } catch (_) {
-      final cached = await getCachedHistory();
-      if (cached.isNotEmpty) return ApiSuccess(cached);
-      return const ApiFailure('Failed to load history');
+      return ApiFailure(_message(e), statusCode: e.response?.statusCode);
+    } catch (e) {
+      return ApiFailure('Failed to load history: $e');
     }
   }
 
@@ -119,6 +143,7 @@ class ScanRepository {
     String packageName, {
     String? version,
     int? maxDepth,
+    CancelToken? cancelToken,
   }) async {
     try {
       final query = <String, dynamic>{};
@@ -128,9 +153,44 @@ class ScanRepository {
       final res = await _dio.get(
         ApiEndpoints.dependencyGraph(packageName),
         queryParameters: query,
+        cancelToken: cancelToken,
+        options: Options(receiveTimeout: const Duration(seconds: 60)),
       );
-      return ApiSuccess(DependencyGraphData.fromJson(res.data as Map<String, dynamic>));
+      final raw = res.data;
+      final Map<String, dynamic> decoded;
+      if (raw is Map<String, dynamic>) {
+        decoded = raw;
+      } else if (raw is Map) {
+        decoded = Map<String, dynamic>.from(raw);
+      } else if (raw is String && raw.trim().isNotEmpty) {
+        final parsed = jsonDecode(raw);
+        if (parsed is! Map) {
+          return const ApiFailure('Invalid dependency graph response format');
+        }
+        decoded = Map<String, dynamic>.from(parsed);
+      } else {
+        return const ApiFailure('Empty dependency graph response');
+      }
+      return ApiSuccess(DependencyGraphData.fromJson(decoded));
     } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) {
+        return const ApiFailure('Graph request cancelled');
+      }
+      if (e.type == DioExceptionType.connectionTimeout) {
+        return const ApiFailure(
+          'Connection timed out reaching PackGuard backend. Verify the server is running and reachable.',
+        );
+      }
+      if (e.type == DioExceptionType.receiveTimeout) {
+        return const ApiFailure(
+          'Dependency graph generation timed out on the server. Please retry.',
+        );
+      }
+      if (e.type == DioExceptionType.connectionError) {
+        return const ApiFailure(
+          'Cannot connect to PackGuard backend. Check your network and server URL.',
+        );
+      }
       return ApiFailure(_message(e), statusCode: e.response?.statusCode);
     } catch (e) {
       return ApiFailure('Failed to build graph: $e');

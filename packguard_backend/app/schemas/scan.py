@@ -82,8 +82,13 @@ class HistoryItem(BaseModel):
     input_package_name: Optional[str] = Field(None, alias="inputPackageName")
     input_file_name: Optional[str] = Field(None, alias="inputFileName")
     overall_risk_level: Optional[RiskLabel] = Field(None, alias="overallRiskLevel")
+    overall_risk_score: Optional[float] = Field(None, alias="overallRiskScore")
     created_at: str = Field(..., alias="createdAt")
     package_count: int = Field(1, alias="packageCount")
+    verdict: Optional[str] = None
+    agent_id: Optional[str] = Field(None, alias="agentId")
+    hostname: Optional[str] = None
+    status: Optional[str] = None
 
     model_config = {"populate_by_name": True}
 

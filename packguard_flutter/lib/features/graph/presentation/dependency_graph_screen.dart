@@ -31,6 +31,25 @@ class DependencyGraphScreen extends ConsumerStatefulWidget {
 
 class _DependencyGraphScreenState extends ConsumerState<DependencyGraphScreen> {
   final TransformationController _transformController = TransformationController();
+  String? _cachedLayoutKey;
+  GraphLayout? _cachedLayout;
+
+  @override
+  void dispose() {
+    _transformController.dispose();
+    super.dispose();
+  }
+
+  GraphLayout _getOrComputeLayout(DependencyGraphData graphData) {
+    final key = '${graphData.graphId}:${graphData.nodes.length}:${graphData.edges.length}';
+    if (_cachedLayoutKey == key && _cachedLayout != null) {
+      return _cachedLayout!;
+    }
+    final computed = computeGraphLayout(graphData);
+    _cachedLayoutKey = key;
+    _cachedLayout = computed;
+    return computed;
+  }
 
   void _resetZoom() {
     _transformController.value = Matrix4.identity();
@@ -305,8 +324,9 @@ class _DependencyGraphScreenState extends ConsumerState<DependencyGraphScreen> {
             );
           }
 
-          // Build node coordinate mapping using topological BFS layers
-          final layout = _computeLayout(graphData);
+          // Build or reuse memoized node coordinate mapping using topological BFS layers
+          final layout = _getOrComputeLayout(graphData);
+          final enableShadows = graphData.nodes.length <= 25;
 
           return Stack(
             children: [
@@ -338,26 +358,29 @@ class _DependencyGraphScreenState extends ConsumerState<DependencyGraphScreen> {
                         return Positioned(
                           left: pos.dx - 110,
                           top: pos.dy - 43,
-                          child: GestureDetector(
-                            onTap: () => _showNodeDetails(context, node),
-                            child: Container(
-                              width: 220,
-                              height: 86,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: isRoot ? AppColors.accent : color,
-                                  width: isRoot ? 2.2 : 1.4,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: (isRoot ? AppColors.accent : color).withOpacity(0.2),
-                                    blurRadius: 10,
+                          child: RepaintBoundary(
+                            child: GestureDetector(
+                              onTap: () => _showNodeDetails(context, node),
+                              child: Container(
+                                width: 220,
+                                height: 86,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surface,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: isRoot ? AppColors.accent : color,
+                                    width: isRoot ? 2.2 : 1.4,
                                   ),
-                                ],
-                              ),
+                                  boxShadow: enableShadows
+                                      ? [
+                                          BoxShadow(
+                                            color: (isRoot ? AppColors.accent : color).withOpacity(0.2),
+                                            blurRadius: 10,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -449,7 +472,8 @@ class _DependencyGraphScreenState extends ConsumerState<DependencyGraphScreen> {
                               ),
                             ),
                           ),
-                        );
+                        ),
+                      );
                       }),
                     ],
                   ),
@@ -503,84 +527,89 @@ class _DependencyGraphScreenState extends ConsumerState<DependencyGraphScreen> {
       ],
     );
   }
-
-  _GraphLayout _computeLayout(DependencyGraphData graph) {
-    final Map<String, int> depths = {};
-    final rootId = graph.nodes.firstWhere(
-      (n) => n.packageName.toLowerCase() == graph.rootPackage.toLowerCase(),
-      orElse: () => graph.nodes.first,
-    ).id;
-
-    // Breadth-First-Search from root to calculate levels
-    depths[rootId] = 0;
-    final Map<String, List<String>> adj = {};
-    for (final e in graph.edges) {
-      adj.putIfAbsent(e.source, () => []).add(e.target);
-    }
-
-    final queue = [rootId];
-    while (queue.isNotEmpty) {
-      final cur = queue.removeAt(0);
-      final d = depths[cur] ?? 0;
-      for (final next in adj[cur] ?? <String>[]) {
-        if (!depths.containsKey(next)) {
-          depths[next] = d + 1;
-          queue.add(next);
-        }
-      }
-    }
-
-    // Default remaining unlinked nodes to depth 1
-    for (final n in graph.nodes) {
-      depths.putIfAbsent(n.id, () => 1);
-    }
-
-    // Group nodes by depth
-    final Map<int, List<String>> levels = {};
-    for (final entry in depths.entries) {
-      levels.putIfAbsent(entry.value, () => []).add(entry.key);
-    }
-
-    const double levelGap = 175.0;
-    const double nodeGap = 250.0;
-
-    int maxNodesInLevel = 1;
-    for (final list in levels.values) {
-      if (list.length > maxNodesInLevel) maxNodesInLevel = list.length;
-    }
-
-    final canvasWidth = math.max(1200.0, maxNodesInLevel * nodeGap + 300);
-    final canvasHeight = math.max(800.0, (levels.length + 1) * levelGap + 200);
-
-    final Map<String, Offset> positions = {};
-    for (final entry in levels.entries) {
-      final level = entry.key;
-      final nodesInLevel = entry.value;
-      final y = 100.0 + level * levelGap;
-      final totalWidth = nodesInLevel.length * nodeGap;
-      final startX = (canvasWidth - totalWidth) / 2 + nodeGap / 2;
-
-      for (var i = 0; i < nodesInLevel.length; i++) {
-        positions[nodesInLevel[i]] = Offset(startX + i * nodeGap, y);
-      }
-    }
-
-    return _GraphLayout(
-      width: canvasWidth,
-      height: canvasHeight,
-      positions: positions,
-    );
-  }
 }
 
-class _GraphLayout {
-  const _GraphLayout({required this.width, required this.height, required this.positions});
+/// Pure layout calculation exposed for reuse and unit testing.
+GraphLayout computeGraphLayout(DependencyGraphData graph) {
+  if (graph.nodes.isEmpty) {
+    return const GraphLayout(width: 1200.0, height: 800.0, positions: {});
+  }
+  final Map<String, int> depths = {};
+  final rootId = graph.nodes.firstWhere(
+    (n) => n.packageName.toLowerCase() == graph.rootPackage.toLowerCase(),
+    orElse: () => graph.nodes.first,
+  ).id;
+
+  // Breadth-First-Search from root to calculate levels (safe against cycles)
+  depths[rootId] = 0;
+  final Map<String, List<String>> adj = {};
+  for (final e in graph.edges) {
+    adj.putIfAbsent(e.source, () => []).add(e.target);
+  }
+
+  final queue = [rootId];
+  var head = 0;
+  while (head < queue.length) {
+    final cur = queue[head++];
+    final d = depths[cur] ?? 0;
+    for (final next in adj[cur] ?? <String>[]) {
+      if (!depths.containsKey(next)) {
+        depths[next] = d + 1;
+        queue.add(next);
+      }
+    }
+  }
+
+  // Default remaining unlinked nodes to depth 1
+  for (final n in graph.nodes) {
+    depths.putIfAbsent(n.id, () => 1);
+  }
+
+  // Group nodes by depth
+  final Map<int, List<String>> levels = {};
+  for (final entry in depths.entries) {
+    levels.putIfAbsent(entry.value, () => []).add(entry.key);
+  }
+
+  const double levelGap = 175.0;
+  const double nodeGap = 250.0;
+
+  int maxNodesInLevel = 1;
+  for (final list in levels.values) {
+    if (list.length > maxNodesInLevel) maxNodesInLevel = list.length;
+  }
+
+  final canvasWidth = math.max(1200.0, maxNodesInLevel * nodeGap + 300);
+  final canvasHeight = math.max(800.0, (levels.length + 1) * levelGap + 200);
+
+  final Map<String, Offset> positions = {};
+  for (final entry in levels.entries) {
+    final level = entry.key;
+    final nodesInLevel = entry.value;
+    final y = 100.0 + level * levelGap;
+    final totalWidth = nodesInLevel.length * nodeGap;
+    final startX = (canvasWidth - totalWidth) / 2 + nodeGap / 2;
+
+    for (var i = 0; i < nodesInLevel.length; i++) {
+      positions[nodesInLevel[i]] = Offset(startX + i * nodeGap, y);
+    }
+  }
+
+  return GraphLayout(
+    width: canvasWidth,
+    height: canvasHeight,
+    positions: positions,
+  );
+}
+
+class GraphLayout {
+  const GraphLayout({required this.width, required this.height, required this.positions});
   final double width;
   final double height;
   final Map<String, Offset> positions;
 }
 
-/// Custom edge painter drawing directed curves with arrowheads
+/// Custom edge painter drawing directed curves with arrowheads (supports cycles/self-loops)
 class _GraphEdgePainter extends CustomPainter {
   _GraphEdgePainter({required this.edges, required this.nodePositions});
 
@@ -594,6 +623,11 @@ class _GraphEdgePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
 
+    final cyclePaint = Paint()
+      ..color = AppColors.suspicious.withOpacity(0.65)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+
     final arrowPaint = Paint()
       ..color = AppColors.textMuted
       ..style = PaintingStyle.fill;
@@ -602,6 +636,25 @@ class _GraphEdgePainter extends CustomPainter {
       final from = nodePositions[edge.source];
       final to = nodePositions[edge.target];
       if (from == null || to == null) continue;
+
+      // Self-loop
+      if (edge.source == edge.target) {
+        final loopRect = Rect.fromLTWH(from.dx + 90, from.dy - 30, 44, 60);
+        canvas.drawArc(loopRect, -math.pi / 2, math.pi * 1.5, false, cyclePaint);
+        continue;
+      }
+
+      // Back-edge or same-level circular edge
+      if (from.dy >= to.dy) {
+        final start = Offset(from.dx + 110, from.dy);
+        final end = Offset(to.dx + 110, to.dy);
+        final arcX = math.max(start.dx, end.dx) + 70;
+        final path = Path()
+          ..moveTo(start.dx, start.dy)
+          ..cubicTo(arcX, start.dy, arcX, end.dy, end.dx, end.dy);
+        canvas.drawPath(path, cyclePaint);
+        continue;
+      }
 
       final start = Offset(from.dx, from.dy + 43);
       final end = Offset(to.dx, to.dy - 43);
@@ -623,5 +676,6 @@ class _GraphEdgePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _GraphEdgePainter oldDelegate) => true;
+  bool shouldRepaint(covariant _GraphEdgePainter oldDelegate) =>
+      oldDelegate.edges != edges || oldDelegate.nodePositions != nodePositions;
 }

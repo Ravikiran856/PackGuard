@@ -53,6 +53,16 @@ def test_scan_package_and_history(client, auth_headers):
     assert pdf.headers["content-type"] == "application/pdf"
     assert pdf.content[:4] == b"%PDF"
 
+    chart = client.get(f"/api/v1/scan/report/{scan_id}/risk-rank", headers=auth_headers)
+    assert chart.status_code == 200
+    assert chart.headers["content-type"] == "image/png"
+    assert chart.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+    overview_chart = client.get("/api/v1/scan/risk-rank", headers=auth_headers)
+    assert overview_chart.status_code == 200
+    assert overview_chart.headers["content-type"] == "image/png"
+    assert overview_chart.content[:8] == b"\x89PNG\r\n\x1a\n"
+
 
 def test_parse_requirements_invalid(client, auth_headers):
     files = {"requirements_file": ("requirements.txt", b"# empty\n", "text/plain")}

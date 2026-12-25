@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
+import shutil
+import tarfile
+import tempfile
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.config import Settings
+from app.services.archive_safety import UnsafeArchiveError, safe_extract_archive
 from app.services.cve_lookup import lookup_batch_cves, lookup_package_cves
 from app.services.firebase_service import FirebaseService
 from app.services.pypi_client import (
@@ -96,6 +102,16 @@ def _explanation_to_flagged_reasons(explanation: List[str]) -> List[Dict[str, An
             }
         )
     return reasons
+
+
+def _sanitize_utf8(val: Any) -> Any:
+    if isinstance(val, str):
+        return val.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(val, list):
+        return [_sanitize_utf8(x) for x in val]
+    if isinstance(val, dict):
+        return {_sanitize_utf8(k): _sanitize_utf8(v) for k, v in val.items()}
+    return val
 
 
 class ScanService:
@@ -220,7 +236,11 @@ class ScanService:
             result_doc = self._build_result_doc(result)
             result_id = await self._firebase.save_scan_result(uid, scan_id, result_doc)
             await self._firebase.complete_scan(
-                uid, scan_id, [result_id], result.prediction.risk_label
+                uid,
+                scan_id,
+                [result_id],
+                result.prediction.risk_label,
+                overall_risk_score=result.prediction.risk_score,
             )
             await self._firebase.upsert_package_cache(
                 result.package_name,
@@ -311,8 +331,124 @@ class ScanService:
             )
             raise ValueError("No packages could be analyzed from requirements file")
 
-        await self._firebase.complete_scan(uid, scan_id, result_refs, worst_label)
+        worst_score = max((float(r["risk_score"]) for r in results), default=None)
+        await self._firebase.complete_scan(
+            uid, scan_id, result_refs, worst_label, overall_risk_score=worst_score
+        )
+
+        # Generate and save risk rank visualization for scanned packages
+        try:
+            from app.services.risk_rank import show_risk_rank
+
+            risk_pairs = [
+                (r["package_name"], float(r["risk_score"])) for r in results
+            ]
+            chart_dir = os.path.join(tempfile.gettempdir(), "packguard_reports")
+            os.makedirs(chart_dir, exist_ok=True)
+            chart_path = os.path.join(chart_dir, f"risk_rank_{scan_id}.png")
+            show_risk_rank(
+                risk_pairs,
+                title=f"Risk Rank — {filename}",
+                max_score=100,
+                save_path=chart_path,
+                show=False,
+            )
+        except Exception as exc:
+            logger.warning("Failed to render risk rank chart for requirements: %s", exc)
+
         return results
+
+    async def scan_archive(
+        self, uid: str, filename: str, content_bytes: bytes
+    ) -> Dict[str, Any]:
+        """Unpack an uploaded package archive (.zip, .tar.gz, .whl) and scan its AST + metadata."""
+        temp_root = tempfile.mkdtemp(prefix="packguard_upload_")
+        archive_path = os.path.join(temp_root, filename)
+        with open(archive_path, "wb") as f:
+            f.write(content_bytes)
+
+        extract_dir = os.path.join(temp_root, "src")
+        os.makedirs(extract_dir, exist_ok=True)
+
+        try:
+            if filename.lower().endswith((".tar.gz", ".tgz", ".whl", ".zip")):
+                try:
+                    safe_extract_archive(archive_path, extract_dir)
+                except UnsafeArchiveError as exc:
+                    raise ValueError(f"Unsafe archive rejected: {exc}") from exc
+            else:
+                raise ValueError("Unsupported archive format. Use .zip, .tar.gz, or .whl")
+
+            # Flatten single top-level directory if present
+            entries = os.listdir(extract_dir)
+            target_dir = extract_dir
+            if len(entries) == 1 and os.path.isdir(os.path.join(extract_dir, entries[0])):
+                target_dir = os.path.join(extract_dir, entries[0])
+
+            base_name = re.split(r"[-_0-9]", filename)[0] or "uploaded-package"
+            pkg_name = base_name.lower().replace("_", "-")
+
+            static_features = extract_features(target_dir, set(self._trusted))
+
+            metadata_features = {
+                "maintainer_count": 1.0,
+                "days_since_first_publish": 1.0,
+                "days_since_last_release": 1.0,
+                "release_frequency": 1.0,
+                "has_irregular_release_burst": False,
+                "declared_dependency_count": 0.0,
+                "file_count": float(static_features.get("file_count", 1.0)),
+                "package_name": pkg_name,
+            }
+
+            flagged, typo_score, typo_match = is_typosquat(pkg_name, self._trusted)
+            typo_info = (
+                {"score": typo_score, "match": typo_match}
+                if flagged and typo_match
+                else None
+            )
+
+            combined_features = {**static_features, **metadata_features}
+            findings = list(getattr(static_features, "findings", []))
+            prediction = self._risk_model.predict(combined_features, typo_info, findings=findings)
+
+            slopsquat_res = detect_slopsquat(
+                pkg_name,
+                days_since_first_publish=1.0,
+                maintainer_count=1,
+                trusted_packages=set(self._trusted),
+            )
+
+            analysis = PackageAnalysisResult(
+                package_name=pkg_name,
+                package_version="local-upload",
+                features=combined_features,
+                prediction=prediction,
+                typosquat_score=typo_score / 100.0,
+                typosquat_nearest_match=typo_match,
+                dependencies=[],
+                known_vulnerabilities=[],
+                cve_lookup_status="ok",
+                slopsquat_analysis=slopsquat_res,
+            )
+
+            scan_id = await self._firebase.create_scan(
+                uid=uid,
+                scan_type="archive_upload",
+                input_file_name=filename,
+            )
+            result_doc = self._build_result_doc(analysis)
+            result_id = await self._firebase.save_scan_result(uid, scan_id, result_doc)
+            await self._firebase.complete_scan(
+                uid,
+                scan_id,
+                [result_id],
+                prediction.risk_label,
+                overall_risk_score=prediction.risk_score,
+            )
+            return self._to_scan_response(scan_id, analysis)
+        finally:
+            shutil.rmtree(temp_root, ignore_errors=True)
 
     def _build_result_doc(self, result: "PackageAnalysisResult") -> Dict[str, Any]:
         now = datetime.now(timezone.utc)
@@ -351,7 +487,7 @@ class ScanService:
     def _to_scan_response(
         self, scan_id: str, result: "PackageAnalysisResult"
     ) -> Dict[str, Any]:
-        return {
+        resp = {
             "scan_id": scan_id,
             "package_name": result.package_name,
             "package_version": result.package_version,
@@ -365,6 +501,7 @@ class ScanService:
             "dependency_tree": result.dependencies,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+        return _sanitize_utf8(resp)
 
 
 class PackageAnalysisResult:

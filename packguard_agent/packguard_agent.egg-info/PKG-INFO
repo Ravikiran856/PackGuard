@@ -1,0 +1,64 @@
+Metadata-Version: 2.4
+Name: packguard-agent
+Version: 1.0.0
+Summary: PackGuard laptop agent and pre-install pip security gate
+Author: PackGuard Team
+License: MIT
+Classifier: Development Status :: 4 - Beta
+Classifier: Environment :: Console
+Classifier: Intended Audience :: Developers
+Classifier: License :: OSI Approved :: MIT License
+Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.9
+Classifier: Programming Language :: Python :: 3.10
+Classifier: Programming Language :: Python :: 3.11
+Classifier: Programming Language :: Python :: 3.12
+Classifier: Programming Language :: Python :: 3.13
+Classifier: Topic :: Security
+Requires-Python: >=3.9
+Description-Content-Type: text/markdown
+Requires-Dist: requests>=2.28.0
+Requires-Dist: keyring>=24.0.0
+Requires-Dist: rich>=13.0.0
+Requires-Dist: packaging>=23.0
+
+# PackGuard Agent (`packguard-agent`)
+
+Pre-install security gate, Ed25519 request signer, and localhost PyPI proxy for `pip`.
+
+## Install via `pipx` (Recommended)
+
+```bash
+pipx install packguard-agent
+```
+
+Or from local source:
+
+```bash
+pipx install ./packguard_agent
+```
+
+## Quick Start
+
+```bash
+# Point at your hosted PackGuard backend
+export PACKGUARD_API_URL="https://your-packguard-backend.run.app"
+
+# Link this laptop to your PackGuard mobile app
+packguard login
+
+# Install the pre-install pip shim
+packguard install-shim
+
+# Check active mobile session & proxy status
+packguard status
+```
+
+## Building a Standalone Windows `.exe` (PyInstaller)
+
+```powershell
+cd packguard_agent
+pip install pyinstaller
+pyinstaller build_exe.spec
+# Output: dist\packguard.exe
+```

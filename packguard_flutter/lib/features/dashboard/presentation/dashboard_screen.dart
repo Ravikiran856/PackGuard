@@ -6,6 +6,13 @@ import 'package:intl/intl.dart';
 import '../../../core/session/session_provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/skeleton_loader.dart';
+import '../../installs/application/installs_providers.dart';
+import '../../installs/data/models/install_model.dart';
+import '../../approvals/application/approvals_providers.dart';
+import '../../approvals/presentation/widgets/pending_approvals_section.dart';
+import '../../devices/application/devices_providers.dart';
+import '../../sessions/application/sessions_providers.dart';
+import '../../sessions/presentation/widgets/session_control_card.dart';
 import '../../scan/application/scan_providers.dart';
 import '../../scan/data/models/scan_models.dart';
 import '../../scan/presentation/widgets/package_autocomplete_field.dart';
@@ -35,6 +42,9 @@ class DashboardScreen extends ConsumerWidget {
         onRefresh: () async {
           ref.invalidate(dashboardHistoryProvider);
           ref.invalidate(dashboardRescanAlertsProvider);
+          ref.invalidate(devicesProvider);
+          ref.invalidate(activeSessionsProvider);
+          ref.invalidate(pendingApprovalsProvider);
         },
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -45,7 +55,10 @@ class DashboardScreen extends ConsumerWidget {
               DateFormat.yMMMMEEEEd().format(DateTime.now()),
               style: const TextStyle(color: AppColors.textMuted),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
+            const SessionControlCard(),
+            const SizedBox(height: 16),
+            const PendingApprovalsSection(),
             PackageAutocompleteField(
               onSubmitted: (pkg) {
                 ref.read(scanInputProvider.notifier).pickSuggestion(pkg);
@@ -296,7 +309,179 @@ class DashboardScreen extends ConsumerWidget {
                 data: (items) => RiskTrendChart(items: items),
               ),
             ),
+
+            const SizedBox(height: 28),
+
+            // --- Live Laptop Installs ---
+            Row(
+              children: [
+                Text('Laptop installs', style: Theme.of(context).textTheme.titleLarge),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => context.push('/devices'),
+                  child: const Text('Devices'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Live install decisions from linked laptops',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            Consumer(
+              builder: (context, ref, _) {
+                final installsFeed = ref.watch(installsFeedProvider);
+                return installsFeed.when(
+                  loading: () => const SkeletonLoader(height: 100, radius: 14),
+                  error: (err, _) => Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Text(
+                      'Could not load install feed: $err',
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                    ),
+                  ),
+                  data: (installs) {
+                    if (installs.isEmpty) {
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.laptop, color: AppColors.textMuted, size: 24),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'No install decisions yet. Link a laptop with packguard login to see activity here.',
+                                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                    return Column(
+                      children: installs.take(5).map((install) {
+                        return _InstallRow(install: install);
+                      }).toList(),
+                    );
+                  },
+                );
+              },
+            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact install decision row for the dashboard feed.
+class _InstallRow extends StatelessWidget {
+  const _InstallRow({required this.install});
+  final InstallAuditSummary install;
+
+  String _timeAgo(double ts) {
+    if (ts <= 0) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch((ts * 1000).toInt());
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return DateFormat.MMMd().format(dt);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAllowed = install.allowed;
+    final statusColor = isAllowed ? AppColors.safe : AppColors.highRisk;
+    final pkgLabel = install.requestedPackages.isNotEmpty
+        ? install.requestedPackages.join(', ')
+        : '${install.itemsCount} packages';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => context.push('/installs/${install.id}'),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isAllowed ? Icons.check_circle_outline : Icons.block,
+                color: statusColor,
+                size: 22,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pkgLabel,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        fontFamily: 'monospace',
+                        color: AppColors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${install.hostname} · ${_timeAgo(install.timestamp)}',
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: statusColor.withOpacity(0.4)),
+                ),
+                child: Text(
+                  isAllowed ? 'ALLOWED' : 'BLOCKED',
+                  style: TextStyle(
+                    color: statusColor,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 10,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                install.overallScore.toStringAsFixed(0),
+                style: TextStyle(
+                  color: statusColor,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                  fontFamily: 'monospace',
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

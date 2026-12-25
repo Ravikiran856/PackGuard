@@ -4,9 +4,12 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/signup_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
+import '../../features/devices/presentation/devices_screen.dart';
 import '../../features/graph/presentation/dependency_graph_screen.dart';
 import '../../features/history/presentation/scan_history_screen.dart';
+import '../../features/installs/presentation/install_detail_screen.dart';
 import '../../features/onboarding/presentation/splash_screen.dart';
+import '../../features/policy/presentation/policy_screen.dart';
 import '../../features/results/presentation/results_screen.dart';
 import '../../features/scan/presentation/live_scan_progress_screen.dart';
 import '../../features/scan/presentation/scan_input_screen.dart';
@@ -44,6 +47,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/scan/graph/:packageName',
         builder: (context, state) => DependencyGraphScreen(
           packageName: state.pathParameters['packageName'] ?? '',
+        ),
+      ),
+      GoRoute(path: '/devices', builder: (_, __) => const DevicesScreen()),
+      GoRoute(path: '/policy', builder: (_, __) => const PolicyScreen()),
+      GoRoute(
+        path: '/installs/:installId',
+        builder: (context, state) => InstallDetailScreen(
+          installId: state.pathParameters['installId'] ?? '',
         ),
       ),
       StatefulShellRoute.indexedStack(

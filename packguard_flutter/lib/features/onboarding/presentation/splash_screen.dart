@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,12 +23,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     vsync: this,
     duration: const Duration(milliseconds: 1400),
   )..repeat(reverse: true);
+  Timer? _navTimer;
 
   @override
   void initState() {
     super.initState();
     // Allow animation to run at least 1.6s so the brand and tagline register
-    Future<void>.delayed(const Duration(milliseconds: 1600), _evaluateAuthAndNavigate);
+    _navTimer = Timer(const Duration(milliseconds: 1600), _evaluateAuthAndNavigate);
   }
 
   /// Restores session credentials and routes accordingly.
@@ -44,6 +47,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   void dispose() {
+    _navTimer?.cancel();
     _pulse.dispose();
     super.dispose();
   }

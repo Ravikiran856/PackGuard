@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import io
 import logging
 from datetime import datetime, timezone
 from typing import Annotated, Optional, Union
+
+import matplotlib.pyplot as plt
 
 from fastapi import (
     APIRouter,
@@ -39,6 +42,7 @@ from app.services.firebase_service import FirebaseService
 from app.services.pdf_report_service import generate_scan_report_pdf
 from app.services.pypi_client import PackageNotFoundError, PyPIError, PyPITimeoutError
 from app.services.rescan_watcher import RescanWatcher
+from app.services.risk_rank import show_risk_rank
 from app.services.scan_service import ScanService
 
 logger = logging.getLogger(__name__)
@@ -79,13 +83,14 @@ async def scan_package(
     package_name: Annotated[Optional[str], Form()] = None,
     version: Annotated[Optional[str], Form()] = None,
     requirements_file: Annotated[Optional[UploadFile], File()] = None,
+    package_file: Annotated[Optional[UploadFile], File()] = None,
 ) -> Union[ScanResultResponse, RequirementsScanResponse]:
     """
-    Scan a single PyPI package or a requirements.txt upload.
+    Scan a single PyPI package, requirements.txt, or uploaded package archive (.zip/.whl/.tar.gz).
 
     Accepts either:
       - JSON: `{ "packageName": "requests", "version": null }`
-      - multipart: `package_name` field and/or `requirements_file` upload
+      - multipart: `package_name`, `requirements_file`, or `package_file` upload
     """
     content_type = request.headers.get("content-type", "")
 
@@ -95,36 +100,52 @@ async def scan_package(
             scan_service, user.uid, body.package_name, body.version
         )
 
-    if requirements_file is not None:
-        if not requirements_file.filename or not requirements_file.filename.endswith(".txt"):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="requirements_file must be a .txt file",
-            )
-        content_bytes = await requirements_file.read()
-        try:
-            content = content_bytes.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="requirements.txt must be UTF-8 encoded",
-            ) from exc
+    uploaded = package_file or requirements_file
+    if uploaded is not None:
+        filename = (uploaded.filename or "").lower()
+        content_bytes = await uploaded.read()
 
-        try:
-            results_raw = await scan_service.scan_requirements_file(
-                user.uid, content, requirements_file.filename
-            )
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
-            ) from exc
+        if filename.endswith((".zip", ".whl", ".tar.gz", ".tgz")):
+            try:
+                result = await scan_service.scan_archive(
+                    user.uid, uploaded.filename or "package.zip", content_bytes
+                )
+                return ScanResultResponse.model_validate(result)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Archive analysis error: {exc}",
+                ) from exc
 
-        scan_id = results_raw[0]["scan_id"] if results_raw else ""
-        return RequirementsScanResponse(
-            scanId=scan_id,
-            results=[ScanResultResponse.model_validate(r) for r in results_raw],
-            packageCount=len(results_raw),
+        if filename.endswith(".txt"):
+            try:
+                content = content_bytes.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="requirements.txt must be UTF-8 encoded",
+                ) from exc
+
+            try:
+                results_raw = await scan_service.scan_requirements_file(
+                    user.uid, content, uploaded.filename
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+
+            scan_id = results_raw[0]["scan_id"] if results_raw else ""
+            return RequirementsScanResponse(
+                scanId=scan_id,
+                results=[ScanResultResponse.model_validate(r) for r in results_raw],
+                packageCount=len(results_raw),
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file must be a requirements .txt file or a package archive (.zip, .whl, .tar.gz)",
         )
 
     if package_name:
@@ -132,7 +153,7 @@ async def scan_package(
 
     raise HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        detail='Provide JSON {"packageName": "..."} or form fields package_name / requirements_file',
+        detail='Provide JSON {"packageName": "..."} or upload a requirements.txt / package archive file',
     )
 
 
@@ -162,8 +183,13 @@ async def scan_history(
             inputPackageName=item.get("inputPackageName"),
             inputFileName=item.get("inputFileName"),
             overallRiskLevel=item.get("overallRiskLevel"),
+            overallRiskScore=item.get("overallRiskScore"),
             createdAt=_format_timestamp(item.get("createdAt")),
             packageCount=item.get("packageCount", 1),
+            verdict=item.get("verdict") or item.get("policyDecision"),
+            agentId=item.get("agentId"),
+            hostname=item.get("hostname") or item.get("sourceDevice"),
+            status=item.get("status"),
         )
         for item in items_raw
     ]
@@ -203,6 +229,90 @@ async def download_scan_report_pdf(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/report/{scan_id}/risk-rank")
+@limiter.limit("10/minute")
+async def get_scan_risk_rank_chart(
+    request: Request,
+    scan_id: str,
+    user: CurrentUser,
+    firebase: Annotated[FirebaseService, Depends(get_firebase_service)],
+) -> Response:
+    """Generate and return a ranked risk bar chart image for a scan."""
+    scan = await firebase.get_scan(user.uid, scan_id)
+    if not scan:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan not found")
+
+    results = await firebase.get_scan_results(user.uid, scan_id)
+    if not results:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No scan results found")
+
+    risk_data = [
+        (item.get("packageName", "unknown"), float(item.get("riskScore", 0.0)))
+        for item in results
+    ]
+
+    title = f"Risk Rank — {scan.get('inputFileName') or scan.get('inputPackageName') or scan_id[:8]}"
+    fig = show_risk_rank(risk_data, title=title, max_score=100, show=False)
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight", dpi=150, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    buf.seek(0)
+
+    filename = f"risk_rank_{scan_id}.png"
+    return Response(
+        content=buf.getvalue(),
+        media_type="image/png",
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
+
+
+@router.get("/risk-rank")
+@limiter.limit("10/minute")
+async def get_overview_risk_rank_chart(
+    request: Request,
+    user: CurrentUser,
+    firebase: Annotated[FirebaseService, Depends(get_firebase_service)],
+    top_n: Optional[int] = Query(None, ge=1, le=50, description="Top N highest risks"),
+) -> Response:
+    """Generate and return a ranked risk bar chart for all scanned/watched packages."""
+    watched = await firebase.list_watched_packages()
+    if not watched:
+        scans, _ = await firebase.list_scans(user.uid, limit=30)
+        risk_data = [
+            (
+                s.get("inputPackageName") or s.get("inputFileName") or s.get("scanId", "scan")[:8],
+                85.0 if s.get("overallRiskLevel") == "high_risk" else (45.0 if s.get("overallRiskLevel") == "suspicious" else 15.0),
+            )
+            for s in scans
+            if s.get("inputPackageName") or s.get("inputFileName")
+        ]
+    else:
+        risk_data = [
+            (pkg.get("packageName", "unknown"), float(pkg.get("riskScore", 0.0)))
+            for pkg in watched
+        ]
+
+    fig = show_risk_rank(
+        risk_data,
+        title="Overall PyPI Package Risk Rank",
+        max_score=100,
+        top_n=top_n,
+        show=False,
+    )
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight", dpi=150, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    buf.seek(0)
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="image/png",
+        headers={"Content-Disposition": 'inline; filename="risk_rank.png"'},
     )
 
 

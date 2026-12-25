@@ -20,9 +20,21 @@ venv/
 .venv/
 .pytest_cache/
 
-# Environment secrets
+# Environment & Secrets
 .env
+.env.*
+!.env.example
+packguard_backend/.env
+packguard_agent/.env
 *firebase-service-account*.json
+*.key
+*.pem
+*.jks
+*.keystore
+key.properties
+**/key.properties
+# Note: Never commit a real Firebase project's google-services.json with live keys/IDs.
+# Only a dummy placeholder template (packguard-demo) exists in repo; replace locally for real builds.
 
 # OS & IDE
 .DS_Store
@@ -33,3 +45,32 @@ Thumbs.db
 *.zip
 extracted1/
 extracted2/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+**/google-services.json
+**/firebase-adminsdk*.json
+*.pem
+*.key
+*.jks
+*.keystore
+
+# Local logs and debugging
+hs_err_pid*.log
+replay_pid*.log
+build_error.txt
+
+# Build artifacts
+.venv/
+__pycache__/
+.dart_tool/
+build/
+
+# Firebase configuration
+**/google-services.json
+**/firebase-adminsdk*.json
+
+# Crash logs
+*.log

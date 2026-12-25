@@ -14,6 +14,8 @@ class GraphNode(BaseModel):
     label: str
     package_name: str = Field(..., alias="packageName")
     version: str
+    version_spec: Optional[str] = Field(None, alias="versionSpec")
+    scanned: bool = True
     risk_level: RiskLabel = Field(..., alias="riskLevel")
     risk_score: float = Field(0.0, alias="riskScore")
     risk_color: str = Field(..., alias="risk_color")

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import limiter
 from app.core.security import verify_firebase_token
 from app.deps import get_firebase_service
 from app.schemas.auth import AuthTokenRequest, AuthUserResponse
@@ -16,7 +17,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/signup", response_model=AuthUserResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("20/minute")
 async def signup(
+    request: Request,
     body: AuthTokenRequest,
     settings: Annotated[Settings, Depends(get_settings)],
     firebase: Annotated[FirebaseService, Depends(get_firebase_service)],
@@ -48,7 +51,9 @@ async def signup(
 
 
 @router.post("/login", response_model=AuthUserResponse)
+@limiter.limit("20/minute")
 async def login(
+    request: Request,
     body: AuthTokenRequest,
     settings: Annotated[Settings, Depends(get_settings)],
     firebase: Annotated[FirebaseService, Depends(get_firebase_service)],

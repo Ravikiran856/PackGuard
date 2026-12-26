@@ -6,7 +6,7 @@ class ApiEndpoints {
   /// Android emulator → host machine. Physical device: use your LAN IP.
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://192.168.137.1:8000/api/v1',
+    defaultValue: 'http://10.228.251.209:8000/api/v1',
   );
 
   static const String health = '/health';

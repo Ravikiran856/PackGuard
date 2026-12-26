@@ -1,7 +1,5 @@
 """Authentication endpoints — Firebase token verification."""
 
-from app.schemas.auth import AuthTokenRequest, AuthUserResponse
-
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status

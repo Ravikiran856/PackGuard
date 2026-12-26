@@ -1,6 +1,6 @@
 """Authentication endpoints — Firebase token verification."""
 
-from __future__ import annotations
+from app.schemas.auth import AuthTokenRequest, AuthUserResponse
 
 from typing import Annotated
 

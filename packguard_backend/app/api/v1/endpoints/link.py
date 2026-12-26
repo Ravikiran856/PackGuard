@@ -1,6 +1,5 @@
 """Device linking endpoints (6-digit code flow, like GitHub CLI)."""
 
-from __future__ import annotations
 
 import logging
 import secrets

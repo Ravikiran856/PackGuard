@@ -1,6 +1,5 @@
 """Package autocomplete — used by Dashboard and Scan input as the user types."""
 
-from __future__ import annotations
 
 from typing import Annotated, List
 

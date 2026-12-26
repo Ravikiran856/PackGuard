@@ -1,6 +1,5 @@
 """Batch install decision endpoint for laptop pip install gate."""
 
-from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
